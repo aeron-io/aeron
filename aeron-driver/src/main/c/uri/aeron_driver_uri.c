@@ -48,6 +48,13 @@ int aeron_uri_get_term_length_param(aeron_uri_params_t *uri_params, aeron_driver
             return -1;
         }
 
+        if (params->is_session_id_tagged && value != params->term_length)
+        {
+            AERON_SET_ERR(
+                EINVAL, "%s=%" PRIu64 " does not match session-id tag value", AERON_URI_TERM_LENGTH_KEY, value);
+            return -1;
+        }
+
         params->term_length = value;
         params->has_term_length = true;
     }
@@ -104,6 +111,13 @@ int aeron_uri_get_mtu_length_param(aeron_uri_params_t *uri_params, aeron_driver_
         if (aeron_driver_context_validate_mtu_length(value) < 0)
         {
             AERON_APPEND_ERR("%s", "");
+            return -1;
+        }
+
+        if (params->is_session_id_tagged && value != params->mtu_length)
+        {
+            AERON_SET_ERR(
+                EINVAL, "%s=%" PRIu64 " does not match session-id tag value", AERON_URI_MTU_LENGTH_KEY, value);
             return -1;
         }
 
@@ -188,6 +202,8 @@ int aeron_uri_publication_session_id_param(
                 return -1;
             }
 
+            params->is_session_id_tagged = true;
+
             if (is_ipc)
             {
                 aeron_ipc_publication_t *publication = aeron_driver_conductor_find_ipc_publication_by_tag(
@@ -243,6 +259,44 @@ int aeron_uri_subscription_session_id_param(aeron_uri_params_t *uri_params, aero
     return result < 0 ? -1 : 0;
 }
 
+static int aeron_uri_publication_validate_entity_tag(aeron_driver_conductor_t *conductor, int64_t entity_tag)
+{
+    if (AERON_URI_INVALID_TAG == entity_tag)
+    {
+        AERON_SET_ERR(EINVAL, "%" PRId64 " tag is reserved", entity_tag);
+        return -1;
+    }
+
+    aeron_network_publication_t *network_publication = aeron_driver_conductor_find_network_publication_by_tag(
+        conductor, entity_tag);
+    if (NULL != network_publication)
+    {
+        aeron_udp_channel_t *existing_channel = network_publication->endpoint->conductor_fields.udp_channel;
+        AERON_SET_ERR(
+            EINVAL,
+            "%" PRId64 " entityTag already in use: existingChannel=%.*s",
+            entity_tag,
+            (int)existing_channel->uri_length,
+            existing_channel->original_uri);
+        return -1;
+    }
+
+    aeron_ipc_publication_t *ipc_publication = aeron_driver_conductor_find_ipc_publication_by_tag(
+        conductor, entity_tag);
+    if (NULL != ipc_publication)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "%" PRId64 " entityTag already in use: existingChannel=%.*s",
+            entity_tag,
+            (int)ipc_publication->channel_length,
+            ipc_publication->channel);
+        return -1;
+    }
+
+    return 0;
+}
+
 int aeron_diver_uri_publication_params(
     aeron_uri_t *uri,
     aeron_driver_uri_publication_params_t *params,
@@ -267,6 +321,7 @@ int aeron_diver_uri_publication_params(
     params->signal_eos = true;
     params->spies_simulate_connection = context->spies_simulate_connection;
     params->has_session_id = false;
+    params->is_session_id_tagged = false;
     params->session_id = 0;
     params->entity_tag = AERON_URI_INVALID_TAG;
     params->response_correlation_id = AERON_NULL_VALUE;
@@ -280,11 +335,6 @@ int aeron_diver_uri_publication_params(
     aeron_uri_params_t *uri_params = AERON_URI_IPC == uri->type ?
         &uri->params.ipc.additional_params : &uri->params.udp.additional_params;
 
-    if (aeron_uri_publication_session_id_param(uri_params, conductor, params, AERON_URI_IPC == uri->type) < 0)
-    {
-        return -1;
-    }
-
     const char *entity_tag_str = AERON_URI_IPC == uri->type ? uri->params.ipc.entity_tag : uri->params.udp.entity_tag;
     if (NULL != entity_tag_str)
     {
@@ -297,7 +347,17 @@ int aeron_diver_uri_publication_params(
             return -1;
         }
 
+        if (aeron_uri_publication_validate_entity_tag(conductor, (int64_t)entity_tag) < 0)
+        {
+            return -1;
+        }
+
         params->entity_tag = (int64_t)entity_tag;
+    }
+
+    if (aeron_uri_publication_session_id_param(uri_params, conductor, params, AERON_URI_IPC == uri->type) < 0)
+    {
+        return -1;
     }
 
     if (aeron_uri_linger_timeout_param(uri_params, params) < 0)
