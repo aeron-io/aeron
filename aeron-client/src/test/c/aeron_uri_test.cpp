@@ -152,6 +152,29 @@ TEST_F(UriTest, shouldRejectEmptyParamValue)
     }
 }
 
+TEST_F(UriTest, shouldUseTheLastValueOfARepeatedUdpParam)
+{
+    ASSERT_EQ(AERON_URI_PARSE(
+        "aeron:udp?endpoint=localhost:1|session-id=1|mtu=1408|session-id=2|endpoint=localhost:2|mtu=4096", &m_uri), 0)
+        << aeron_errmsg();
+
+    EXPECT_STREQ(m_uri.params.udp.endpoint, "localhost:2");
+    EXPECT_EQ(m_uri.params.udp.additional_params.length, 2u);
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.udp.additional_params, AERON_URI_SESSION_ID_KEY), "2");
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.udp.additional_params, AERON_URI_MTU_LENGTH_KEY), "4096");
+}
+
+TEST_F(UriTest, shouldUseTheLastValueOfARepeatedIpcParam)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?alias=a|term-length=65536|alias=b|term-length=131072", &m_uri), 0)
+        << aeron_errmsg();
+
+    EXPECT_EQ(m_uri.params.ipc.additional_params.length, 2u);
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.ipc.additional_params, AERON_URI_ALIAS_KEY), "b");
+    EXPECT_STREQ(
+        aeron_uri_find_param_value(&m_uri.params.ipc.additional_params, AERON_URI_TERM_LENGTH_KEY), "131072");
+}
+
 TEST_F(UriTest, shouldParseIntParamsAsDecimal)
 {
     ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?session-id=010|gtag=+42|response-correlation-id=-7", &m_uri), 0);

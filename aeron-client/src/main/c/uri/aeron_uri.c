@@ -147,6 +147,35 @@ int aeron_uri_params_ensure_capacity(aeron_uri_params_t *params)
     return -1;
 }
 
+/*
+ * As in the Java ChannelUri, a repeated key replaces the earlier value, so the last occurrence of a key wins for
+ * every parameter, as it already did for the ones that have their own field.
+ */
+static int aeron_uri_params_put(aeron_uri_params_t *params, const char *key, const char *value)
+{
+    for (size_t i = 0, length = params->length; i < length; i++)
+    {
+        if (strcmp(key, params->array[i].key) == 0)
+        {
+            params->array[i].value = value;
+            return 0;
+        }
+    }
+
+    size_t index = params->length;
+    if (aeron_uri_params_ensure_capacity(params) < 0)
+    {
+        return -1;
+    }
+
+    aeron_uri_param_t *param = &params->array[index];
+
+    param->key = key;
+    param->value = value;
+
+    return 0;
+}
+
 static int aeron_udp_uri_params_func(void *clientd, const char *key, const char *value)
 {
     aeron_udp_channel_params_t *params = (aeron_udp_channel_params_t *)clientd;
@@ -185,16 +214,7 @@ static int aeron_udp_uri_params_func(void *clientd, const char *key, const char 
     }
     else
     {
-        size_t index = params->additional_params.length;
-        if (aeron_uri_params_ensure_capacity(&params->additional_params) < 0)
-        {
-            return -1;
-        }
-
-        aeron_uri_param_t *param = &params->additional_params.array[index];
-
-        param->key = key;
-        param->value = value;
+        return aeron_uri_params_put(&params->additional_params, key, value);
     }
 
     return 0;
@@ -222,16 +242,7 @@ static int aeron_ipc_uri_params_func(void *clientd, const char *key, const char 
     }
     else
     {
-        size_t index = params->additional_params.length;
-        if (aeron_uri_params_ensure_capacity(&params->additional_params) < 0)
-        {
-            return -1;
-        }
-
-        aeron_uri_param_t *param = &params->additional_params.array[index];
-
-        param->key = key;
-        param->value = value;
+        return aeron_uri_params_put(&params->additional_params, key, value);
     }
 
     return 0;
