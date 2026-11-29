@@ -151,6 +151,24 @@ int aeron_ipv6_addr_resolver(const char *host, int protocol, struct sockaddr_sto
     return aeron_ip_addr_resolver(host, sockaddr, AF_INET6, protocol);
 }
 
+/*
+ * Ports and prefix lengths are decimal digits only, as in the Java driver, which checks for digits and then uses
+ * AsciiEncoding.parseIntAscii: no sign, whitespace, octal or hexadecimal prefix, or trailing characters. A value too
+ * large for an unsigned long is returned as ULONG_MAX, so that the caller's range check rejects it.
+ */
+static int aeron_netutil_parse_decimal(const char *str, unsigned long *value)
+{
+    if (*str < '0' || '9' < *str)
+    {
+        return -1;
+    }
+
+    char *end_ptr = NULL;
+    *value = strtoul(str, &end_ptr, 10);
+
+    return '\0' == *end_ptr ? 0 : -1;
+}
+
 int aeron_udp_port_resolver(const char *port_str, bool optional)
 {
     if (':' == *port_str)
@@ -166,11 +184,8 @@ int aeron_udp_port_resolver(const char *port_str, bool optional)
         }
     }
 
-    errno = 0;
-    char *end_ptr = NULL;
-    unsigned long value = strtoul(port_str, &end_ptr, 0);
-
-    if ((0 == value && 0 != errno) || end_ptr == port_str)
+    unsigned long value = 0;
+    if (aeron_netutil_parse_decimal(port_str, &value) < 0)
     {
         AERON_SET_ERR(EINVAL, "port invalid: '%s'", port_str);
         return -1;
@@ -201,11 +216,8 @@ int aeron_prefixlen_resolver(const char *prefixlen, unsigned long max)
         return 0;
     }
 
-    errno = 0;
-    char *end_ptr = NULL;
-    unsigned long value = strtoul(prefixlen, &end_ptr, 0);
-
-    if ((0 == value && 0 != errno) || end_ptr == prefixlen)
+    unsigned long value = 0;
+    if (aeron_netutil_parse_decimal(prefixlen, &value) < 0)
     {
         AERON_SET_ERR(EINVAL, "prefixlen invalid: %s", prefixlen);
         return -1;
