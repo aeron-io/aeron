@@ -152,6 +152,41 @@ TEST_F(UriTest, shouldRejectEmptyParamValue)
     }
 }
 
+TEST_F(UriTest, shouldParseIntParamsAsDecimal)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?session-id=010|gtag=+42|response-correlation-id=-7", &m_uri), 0);
+
+    int32_t session_id = 0;
+    EXPECT_EQ(1, aeron_uri_get_int32(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, &session_id));
+    EXPECT_EQ(10, session_id);
+
+    int64_t value = 0;
+    EXPECT_EQ(1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_GTAG_KEY, 0, &value));
+    EXPECT_EQ(42, value);
+    EXPECT_EQ(
+        1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_RESPONSE_CORRELATION_ID_KEY, 0, &value));
+    EXPECT_EQ(-7, value);
+}
+
+TEST_F(UriTest, shouldRejectIntParamsThatAreNotDecimal)
+{
+    const char *values[] = { "0x10", " 10", "10x", "+", "-", "--1", "1e3" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:ipc?session-id=") + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        int32_t value32 = 0;
+        int64_t value64 = 0;
+        EXPECT_EQ(-1, aeron_uri_get_int32(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, &value32))
+            << value;
+        EXPECT_EQ(-1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, 0, &value64))
+            << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
 TEST_F(UriTest, shouldParseKnownUriTransportWithoutParamsIpcNoSeparator)
 {
     EXPECT_EQ(AERON_URI_PARSE("aeron:ipc", &m_uri), 0);
