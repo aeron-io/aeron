@@ -394,6 +394,7 @@ int aeron_diver_uri_publication_params(
 
     int32_t initial_term_id;
     int32_t term_id;
+    int32_t term_offset;
     int parse_result;
 
     parse_result = aeron_uri_get_int32(uri_params, AERON_URI_INITIAL_TERM_ID_KEY, &initial_term_id);
@@ -410,13 +411,15 @@ int aeron_diver_uri_publication_params(
     }
     count += parse_result > 0 ? 1 : 0;
 
-    const char *term_offset_str = aeron_uri_find_param_value(uri_params, AERON_URI_TERM_OFFSET_KEY);
-    count += term_offset_str ? 1 : 0;
+    parse_result = aeron_uri_get_int32(uri_params, AERON_URI_TERM_OFFSET_KEY, &term_offset);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+    count += parse_result > 0 ? 1 : 0;
 
     if (count > 0)
     {
-        char *end_ptr = NULL;
-
         if (count < 3)
         {
             AERON_SET_ERR(
@@ -428,20 +431,6 @@ int aeron_diver_uri_publication_params(
             return -1;
         }
 
-        errno = 0;
-        end_ptr = NULL;
-        uint64_t term_offset = strtoull(term_offset_str, &end_ptr, 0);
-        if ((term_offset == 0 && 0 != errno) || end_ptr == term_offset_str)
-        {
-            AERON_SET_ERR(
-                EINVAL,
-                "could not parse %s=%s in URI: %s",
-                AERON_URI_TERM_OFFSET_KEY,
-                term_offset_str,
-                strerror(errno));
-            return -1;
-        }
-
         if (aeron_sub_wrap_i32(term_id, initial_term_id) < 0)
         {
             AERON_SET_ERR(
@@ -449,16 +438,22 @@ int aeron_diver_uri_publication_params(
                 "Param difference greater than 2^31 - 1: %s=%" PRId32 " %s=%" PRId32,
                 AERON_URI_INITIAL_TERM_ID_KEY,
                 initial_term_id,
-                AERON_URI_TERM_OFFSET_KEY,
+                AERON_URI_TERM_ID_KEY,
                 term_id);
             return -1;
         }
 
-        if (term_offset > params->term_length)
+        if (term_offset < 0)
+        {
+            AERON_SET_ERR(EINVAL, "Param %s=%" PRId32 " out of range", AERON_URI_TERM_OFFSET_KEY, term_offset);
+            return -1;
+        }
+
+        if ((uint64_t)term_offset > params->term_length)
         {
             AERON_SET_ERR(
                 EINVAL,
-                "Param %s=%" PRIu64 " > %s=%" PRIu64,
+                "Param %s=%" PRId32 " > %s=%" PRIu64,
                 AERON_URI_TERM_OFFSET_KEY,
                 term_offset,
                 AERON_URI_TERM_LENGTH_KEY,
@@ -466,17 +461,17 @@ int aeron_diver_uri_publication_params(
             return -1;
         }
 
-        if ((term_offset & (AERON_LOGBUFFER_FRAME_ALIGNMENT - 1u)) != 0)
+        if ((term_offset & (AERON_LOGBUFFER_FRAME_ALIGNMENT - 1)) != 0)
         {
             AERON_SET_ERR(
                 EINVAL,
-                "Param %s=%" PRIu64 " must be multiple of FRAME_ALIGNMENT",
+                "Param %s=%" PRId32 " must be multiple of FRAME_ALIGNMENT",
                 AERON_URI_TERM_OFFSET_KEY,
                 term_offset);
             return -1;
         }
 
-        params->term_offset = term_offset;
+        params->term_offset = (size_t)term_offset;
         params->initial_term_id = initial_term_id;
         params->term_id = term_id;
         params->has_position = true;
