@@ -285,6 +285,28 @@ TEST_F(UdpChannelTest, shouldParseExplicitLocalAddressAndPortFormat)
     EXPECT_EQ(port(&m_channel->remote_control), 40124);
 }
 
+TEST_F(UdpChannelTest, shouldParseMulticastTtlAsDecimal)
+{
+    ASSERT_EQ(parse_udp_channel("aeron:udp?interface=localhost|endpoint=224.10.9.9:40124|ttl=010"), 0) << aeron_errmsg();
+    EXPECT_EQ(m_channel->multicast_ttl, 10);
+
+    ASSERT_EQ(parse_udp_channel("aeron:udp?interface=localhost|endpoint=224.10.9.9:40124|ttl=+255"), 0)
+        << aeron_errmsg();
+    EXPECT_EQ(m_channel->multicast_ttl, 255);
+}
+
+TEST_F(UdpChannelTest, shouldRejectInvalidMulticastTtl)
+{
+    const char *values[] = { "abc", "256", "300", "-1", "0x40", "64x", " 64" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:udp?interface=localhost|endpoint=224.10.9.9:40124|ttl=") + value;
+        ASSERT_EQ(parse_udp_channel(uri.c_str()), -1) << value;
+        assert_error_message_contains("must be a number from 0 to 255");
+    }
+}
+
 TEST_F(UdpChannelTest, shouldParseImpliedLocalAddressAndPortFormat)
 {
     ASSERT_EQ(parse_udp_channel("aeron:udp?endpoint=localhost:40124"), 0) << aeron_errmsg();

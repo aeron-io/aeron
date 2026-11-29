@@ -239,6 +239,43 @@ TEST_F(DriverUriTest, shouldErrorParsingTooLargeTermIdRange)
         "aeron:ipc?term-length=65536|init-term-id=-2147483648|term-id=0|term-offset=0", &m_uri), 0);
     EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1);
     EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Param difference greater than 2^31 - 1"));
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr(" term-id=0"));
+}
+
+TEST_F(DriverUriTest, shouldParsePublicationPositionParamsAsDecimal)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?init-term-id=010|term-id=011|term-offset=0128", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), 0) << aeron_errmsg();
+    EXPECT_EQ(params.initial_term_id, 10);
+    EXPECT_EQ(params.term_id, 11);
+    EXPECT_EQ(params.term_offset, 128u);
+}
+
+TEST_F(DriverUriTest, shouldRejectTermOffsetThatIsNotAnInt32)
+{
+    const char *values[] = { "64abc", "0x40", " 64", "4294967360" };
+
+    for (const char *value : values)
+    {
+        aeron_driver_uri_publication_params_t params;
+        std::string uri = std::string("aeron:ipc?init-term-id=10|term-id=11|term-offset=") + value;
+
+        EXPECT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+        EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1) << value;
+        EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse term-offset=")) << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectNegativeTermOffset)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?init-term-id=10|term-id=11|term-offset=-32", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("term-offset=-32 out of range"));
 }
 
 TEST_F(DriverUriTest, shouldParsePublicationSessionId)
