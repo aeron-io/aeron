@@ -41,6 +41,7 @@ typedef struct aeron_driver_uri_publication_params_stct
     int64_t untethered_linger_timeout_ns;
     uint64_t untethered_resting_timeout_ns;
     bool has_session_id;
+    bool is_session_id_tagged;
     int32_t session_id;
     int64_t entity_tag;
     int64_t response_correlation_id;
