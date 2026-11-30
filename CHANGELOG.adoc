@@ -6,6 +6,22 @@
 
 === Changelog
 
+* **[Client/C]** Parse channel URI numbers as decimal and reject an invalid multicast ttl, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2277[#2277])
+* **[Driver/C]** Check publication entity tags and session-id tag values as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2276[#2276])
+* **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
+(https://github.com/aeron-io/aeron/pull/2275[#2275])
+* **[Cluster]** Restart follower election after leader timeout during replay.
+(https://github.com/aeron-io/aeron/pull/2272[#2272])
+* **[Driver/C]** Ensure that `Bytes currently mapped` is correctly decremented when a log buffer is freed.
+* **[Client/C]** Pass each fragment's own frame to the reserved value supplier.
+(https://github.com/aeron-io/aeron/pull/2273[#2273])
+* **[Client/C]** Validate `counter_id` in all `aeron_counter_manager/reader` operations that accept it.
+* **[Archive/Java]** Remove legacy migration tasks.
+* **[Client/C]** Skip counters with an invalid `label_length` in `aeron_counters_reader_foreach_counter`.
+* **[Driver/C]** Reject `AERON_COMMAND_TERMINATE_DRIVER` command with invalid `token_length`.
+* **[Driver/C]** Reject `AERON_COMMAND_REJECT_IMAGE` command with invalid `reason_length`.
 * **[Archive/C]** Release images retained by `aeron_archive_persistent_subscription_t` upon close/clean up.
 (https://github.com/aeron-io/aeron/issues/2264[#2264])
 * **[Archive]** Ignore empty fragments when checking for page straddle.
@@ -80,7 +96,7 @@ arrive. (https://github.com/aeron-io/aeron/issues/2224[#2224])
 * **[Driver/C]** include a couple missing files from aeron client in `aeron_driver_static`.
 * **[Java]** Upgrade to https://github.com/aeron-io/agrona/releases/tag/2.7.2[Agrona 2.7.2].
 * **[Java]** Upgrade to https://github.com/aeron-io/simple-binary-encoding/releases/tag/1.42.1[SBE 1.42.1].
-* **[Java]** Upgrade to `Gradle` 9.9.2.
+* **[Java]** Upgrade to `Gradle` 9.9.3.
 * **[Java]** Upgrade to `ByteBuddy` 1.18.17.
 * **[Java]** Upgrade to `Versions` 0.67.0.
 * **[Java]** Upgrade to `ASM` 9.11.1.
