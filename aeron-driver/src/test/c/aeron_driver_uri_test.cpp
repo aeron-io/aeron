@@ -96,6 +96,17 @@ TEST_F(DriverUriTest, shouldParsePublicationParamUdpTermLength)
     EXPECT_EQ(params.term_length, 131072u);
 }
 
+TEST_F(DriverUriTest, shouldUseTheLastValueOfARepeatedPublicationParam)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE(
+        "aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=1408|term-length=131072|mtu=4096", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), 0);
+    EXPECT_EQ(params.term_length, 131072u);
+    EXPECT_EQ(params.mtu_length, 4096u);
+}
+
 TEST_F(DriverUriTest, shouldParsePublicationParamIpcTermLength)
 {
     aeron_driver_uri_publication_params_t params;
