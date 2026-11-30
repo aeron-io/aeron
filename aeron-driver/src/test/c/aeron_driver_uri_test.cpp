@@ -342,6 +342,15 @@ TEST_F(DriverUriTest, shouldParseSubscriptionParamReliable)
     EXPECT_EQ(params.is_reliable, false);
 }
 
+TEST_F(DriverUriTest, shouldRejectSubscriptionParamReliableThatIsNotExactlyTrueOrFalse)
+{
+    aeron_driver_uri_subscription_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|reliable=true1", &m_uri), 0);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse reliable=true1 as bool from URI"));
+}
+
 TEST_F(DriverUriTest, shouldParseSubscriptionParamReliableDefault)
 {
     aeron_driver_uri_subscription_params_t params;
