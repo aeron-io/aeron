@@ -835,3 +835,15 @@ TEST_F(UriStringBuilderTest, allParameters)
     aeron_uri_close(&original_uri);
     aeron_uri_close(&builder_uri);
 }
+
+TEST_F(UriTest, shouldParseTagsAsDecimal)
+{
+    EXPECT_EQ(INT64_C(1001), aeron_uri_parse_tag("1001"));
+    EXPECT_EQ(INT64_C(10), aeron_uri_parse_tag("010"));
+
+    const char *invalid[] = { "1001abc", " 1001", "0x10", "1e3", "", "-" };
+    for (const char *tag : invalid)
+    {
+        EXPECT_EQ(AERON_URI_INVALID_TAG, aeron_uri_parse_tag(tag)) << "'" << tag << "'";
+    }
+}

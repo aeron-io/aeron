@@ -189,16 +189,11 @@ int aeron_uri_publication_session_id_param(
     {
         if (0 == strncmp("tag:", session_id_str, strlen("tag:")))
         {
-            char *end_ptr;
-            errno = 0;
-
-            long long tag = strtoll(&session_id_str[4], &end_ptr, 0);
-            if (0 != errno || '\0' != *end_ptr)
+            long long tag;
+            if ('+' == session_id_str[4] || aeron_uri_parse_decimal(&session_id_str[4], &tag) < 0)
             {
                 AERON_SET_ERR(
-                    EINVAL,
-                    "could not parse %s=%s as int64_t in URI due to: %s",
-                    AERON_URI_SESSION_ID_KEY, session_id_str, strerror(errno));
+                    EINVAL, "could not parse %s=%s as int64_t in URI", AERON_URI_SESSION_ID_KEY, session_id_str);
                 return -1;
             }
 
@@ -338,10 +333,8 @@ int aeron_diver_uri_publication_params(
     const char *entity_tag_str = AERON_URI_IPC == uri->type ? uri->params.ipc.entity_tag : uri->params.udp.entity_tag;
     if (NULL != entity_tag_str)
     {
-        errno = 0;
-        char *end_ptr;
-        long long entity_tag = strtoll(entity_tag_str, &end_ptr, 10);
-        if (0 != errno || *end_ptr != '\0')
+        long long entity_tag;
+        if (aeron_uri_parse_decimal(entity_tag_str, &entity_tag) < 0)
         {
             AERON_SET_ERR(EINVAL, "Entity tag invalid: %s", entity_tag_str);
             return -1;
@@ -703,13 +696,10 @@ int aeron_driver_uri_get_timestamp_offset(aeron_uri_t *uri, const char *key, int
         return 0;
     }
 
-    char *end_ptr = NULL;
-    errno = 0;
-    long parse_offset = strtol(offset_str, &end_ptr, 0);
-    errno = 0 == errno && '\0' != *end_ptr ? EINVAL : 0;
-    if (0 != errno)
+    long long parse_offset;
+    if (aeron_uri_parse_decimal(offset_str, &parse_offset) < 0 || parse_offset < INT32_MIN || INT32_MAX < parse_offset)
     {
-        AERON_SET_ERR(errno, "Invalid %s: %s", AERON_URI_MEDIA_RCV_TIMESTAMP_OFFSET_KEY, offset_str);
+        AERON_SET_ERR(EINVAL, "Invalid %s: %s", key, offset_str);
         return -1;
     }
 

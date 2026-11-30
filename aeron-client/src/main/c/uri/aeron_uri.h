@@ -164,4 +164,6 @@ int aeron_uri_get_receiver_window_length(aeron_uri_params_t *uri_params, size_t 
 
 int64_t aeron_uri_parse_tag(const char *tag_str);
 
+int aeron_uri_parse_decimal(const char *value_str, long long *value);
+
 #endif //AERON_URI_H

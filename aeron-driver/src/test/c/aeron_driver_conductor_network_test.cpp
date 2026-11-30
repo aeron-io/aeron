@@ -702,6 +702,48 @@ TEST_F(DriverConductorNetworkTest, shouldErrorWithInvalidSessionIdTag)
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldParseSessionIdTagAsDecimal)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1 "|tags=1001,10", STREAM_ID_1, false), 0);
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_2 "|session-id=tag:010", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 2u);
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    aeron_network_publication_t *pub_1 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_1);
+    aeron_network_publication_t *pub_2 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_2);
+    ASSERT_NE(nullptr, pub_2);
+    EXPECT_EQ(pub_1->session_id, pub_2->session_id);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWithSessionIdTagThatIsNotDecimal)
+{
+    const char *tags[] = { "tag:0x3EA", "tag: 1002", "tag:+1002" };
+
+    int64_t client_id = nextCorrelationId();
+    ASSERT_EQ(addPublication(client_id, nextCorrelationId(), CHANNEL_1 "|tags=1001,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    for (const char *tag : tags)
+    {
+        std::string channel = std::string(CHANNEL_2 "|session-id=") + tag;
+        ASSERT_EQ(addPublication(client_id, nextCorrelationId(), channel.c_str(), STREAM_ID_1, false), 0);
+        doWorkUntilDone();
+
+        SCOPED_TRACE(tag);
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _));
+        readAllBroadcastsFromConductor(mock_broadcast_handler);
+        testing::Mock::VerifyAndClearExpectations(&m_mockCallbacks);
+    }
+}
+
 TEST_F(DriverConductorNetworkTest, shouldErrorWhenTaggedSessionIdHasDifferentTermLength)
 {
     int64_t client_id = nextCorrelationId();
