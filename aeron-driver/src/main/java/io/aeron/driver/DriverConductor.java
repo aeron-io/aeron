@@ -477,10 +477,11 @@ public final class DriverConductor implements Agent
         final int streamId,
         final long correlationId,
         final long clientId,
-        final boolean isExclusive)
+        final boolean isExclusive,
+        final boolean noBufferCleanup)
     {
         scheduleClientCommand(new AddNetworkPublicationCommand(
-            channel, streamId, correlationId, clientId, isExclusive));
+            channel, streamId, correlationId, clientId, isExclusive, noBufferCleanup));
     }
 
     private PublicationImage findPublicationImage(final long correlationId)
@@ -757,9 +758,11 @@ public final class DriverConductor implements Agent
         final int streamId,
         final long correlationId,
         final long clientId,
-        final boolean isExclusive)
+        final boolean isExclusive,
+        final boolean noBufferCleanup)
     {
-        scheduleClientCommand(new AddIpcPublicationCommand(channel, streamId, correlationId, clientId, isExclusive));
+        scheduleClientCommand(new AddIpcPublicationCommand(
+            channel, streamId, correlationId, clientId, isExclusive, noBufferCleanup));
     }
 
     void onRemovePublication(final long registrationId, final long correlationId, final boolean revoke)
@@ -1365,7 +1368,8 @@ public final class DriverConductor implements Agent
         final SendChannelEndpoint channelEndpoint,
         final RawLog rawLog,
         final PublicationParams params,
-        final boolean isExclusive)
+        final boolean isExclusive,
+        final boolean noBufferCleanup)
     {
         UnsafeBufferPosition publisherPos = null;
         UnsafeBufferPosition publisherLmt = null;
@@ -1448,7 +1452,7 @@ public final class DriverConductor implements Agent
                 retransmitHandler,
                 networkPublicationThreadLocals,
                 isExclusive,
-                isExclusive /* FIXME: This is not safe for old clients or clients written in other langs */);
+                noBufferCleanup);
 
             channelEndpoint.incRef();
             networkPublications.add(publication);
@@ -1903,7 +1907,8 @@ public final class DriverConductor implements Agent
         final String channel,
         final boolean isExclusive,
         final PublicationParams params,
-        final RawLog rawLog)
+        final RawLog rawLog,
+        final boolean noBufferCleanup)
     {
         UnsafeBufferPosition publisherPosition = null;
         UnsafeBufferPosition publisherLimit = null;
@@ -1942,7 +1947,7 @@ public final class DriverConductor implements Agent
                 rawLog,
                 isExclusive,
                 params,
-                isExclusive /* FIXME: This is not safe for old clients or clients written in other langs */);
+                noBufferCleanup);
 
             findAndUpdateResponseIpcSubscription(params, publication);
 
@@ -2561,6 +2566,7 @@ public final class DriverConductor implements Agent
         private final int streamId;
         private final long clientId;
         private final boolean isExclusive;
+        private final boolean noBufferCleanup;
         private State state = State.INIT;
         private PublicationParams params;
         private UdpChannel udpChannel;
@@ -2579,13 +2585,15 @@ public final class DriverConductor implements Agent
             final int streamId,
             final long correlationId,
             final long clientId,
-            final boolean isExclusive)
+            final boolean isExclusive,
+            final boolean noBufferCleanup)
         {
             super(correlationId);
             this.channel = channel;
             this.streamId = streamId;
             this.clientId = clientId;
             this.isExclusive = isExclusive;
+            this.noBufferCleanup = noBufferCleanup;
         }
 
         @Override
@@ -2778,7 +2786,8 @@ public final class DriverConductor implements Agent
                 channelEndpoint,
                 rawLog,
                 params,
-                isExclusive);
+                isExclusive,
+                noBufferCleanup);
 
             rawLog = null; // ownership transferred to the NetworkPublication
 
@@ -2870,6 +2879,7 @@ public final class DriverConductor implements Agent
         private final int streamId;
         private final long clientId;
         private final boolean isExclusive;
+        private final boolean noBufferCleanup;
         private State state = State.INIT;
         private ChannelUri channelUri;
         private PublicationParams params;
@@ -2883,13 +2893,15 @@ public final class DriverConductor implements Agent
             final int streamId,
             final long correlationId,
             final long clientId,
-            final boolean isExclusive)
+            final boolean isExclusive,
+            final boolean noBufferCleanup)
         {
             super(correlationId);
             this.channel = channel;
             this.streamId = streamId;
             this.clientId = clientId;
             this.isExclusive = isExclusive;
+            this.noBufferCleanup = noBufferCleanup;
         }
 
         @Override
@@ -3018,8 +3030,8 @@ public final class DriverConductor implements Agent
 
         private void createPublication()
         {
-            publication =
-                newIpcPublication(correlationId, clientId, streamId, channel, isExclusive, params, rawLog);
+            publication = newIpcPublication(
+                correlationId, clientId, streamId, channel, isExclusive, params, rawLog, noBufferCleanup);
             isNewPublication = true;
 
             rawLog = null; // ownership transferred to the IpcPublication

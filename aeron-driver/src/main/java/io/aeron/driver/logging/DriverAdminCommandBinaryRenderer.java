@@ -79,7 +79,8 @@ public class DriverAdminCommandBinaryRenderer implements BinaryRenderer
         DriverEventCode.CMD_OUT_ON_CLIENT_TIMEOUT.toEventCodeId(),
         DriverEventCode.CMD_IN_TERMINATE_DRIVER.toEventCodeId(),
         DriverEventCode.CMD_IN_REMOVE_DESTINATION_BY_ID.toEventCodeId(),
-        DriverEventCode.CMD_IN_REJECT_IMAGE.toEventCodeId()
+        DriverEventCode.CMD_IN_REJECT_IMAGE.toEventCodeId(),
+        DriverEventCode.CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP.toEventCodeId(),
     };
 
     private final String newLine = String.format("%n");
@@ -138,6 +139,7 @@ public class DriverAdminCommandBinaryRenderer implements BinaryRenderer
             {
                 case CMD_IN_ADD_PUBLICATION:
                 case CMD_IN_ADD_EXCLUSIVE_PUBLICATION:
+                case CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP:
                     pubMsg.wrap(mutableBuffer, offset);
                     pubMsg.validateLength(msgTypeId, length);
                     renderPublication(sb);

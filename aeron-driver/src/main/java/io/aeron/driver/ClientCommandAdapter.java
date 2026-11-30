@@ -44,6 +44,7 @@ import static io.aeron.ErrorCode.STORAGE_SPACE;
 import static io.aeron.command.ControlProtocolEvents.ADD_COUNTER;
 import static io.aeron.command.ControlProtocolEvents.ADD_DESTINATION;
 import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP;
 import static io.aeron.command.ControlProtocolEvents.ADD_PUBLICATION;
 import static io.aeron.command.ControlProtocolEvents.ADD_RCV_DESTINATION;
 import static io.aeron.command.ControlProtocolEvents.ADD_STATIC_COUNTER;
@@ -129,7 +130,7 @@ final class ClientCommandAdapter implements ControlledMessageHandler
                     publicationMsgFlyweight.validateLength(msgTypeId, length);
 
                     correlationId = publicationMsgFlyweight.correlationId();
-                    addPublication(correlationId, false);
+                    addPublication(correlationId, false, false);
                     break;
                 }
 
@@ -151,7 +152,7 @@ final class ClientCommandAdapter implements ControlledMessageHandler
                     publicationMsgFlyweight.validateLength(msgTypeId, length);
 
                     correlationId = publicationMsgFlyweight.correlationId();
-                    addPublication(correlationId, true);
+                    addPublication(correlationId, true, false);
                     break;
                 }
 
@@ -363,6 +364,16 @@ final class ClientCommandAdapter implements ControlledMessageHandler
                     break;
                 }
 
+                case ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP:
+                {
+                    publicationMsgFlyweight.wrap(buffer, index);
+                    publicationMsgFlyweight.validateLength(msgTypeId, length);
+
+                    correlationId = publicationMsgFlyweight.correlationId();
+                    addPublication(correlationId, true, true);
+                    break;
+                }
+
                 default:
                 {
                     final ControlProtocolException ex = new ControlProtocolException(
@@ -380,7 +391,7 @@ final class ClientCommandAdapter implements ControlledMessageHandler
         return Action.CONTINUE;
     }
 
-    private void addPublication(final long correlationId, final boolean isExclusive)
+    private void addPublication(final long correlationId, final boolean isExclusive, final boolean noBufferCleanup)
     {
         final long clientId = publicationMsgFlyweight.clientId();
         final int streamId = publicationMsgFlyweight.streamId();
@@ -388,11 +399,12 @@ final class ClientCommandAdapter implements ControlledMessageHandler
 
         if (channel.startsWith(IPC_CHANNEL))
         {
-            conductor.onAddIpcPublication(channel, streamId, correlationId, clientId, isExclusive);
+            conductor.onAddIpcPublication(channel, streamId, correlationId, clientId, isExclusive, noBufferCleanup);
         }
         else
         {
-            conductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, isExclusive);
+            conductor.onAddNetworkPublication(
+                channel, streamId, correlationId, clientId, isExclusive, noBufferCleanup);
         }
     }
 

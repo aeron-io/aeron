@@ -2247,7 +2247,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?control=localhost:5555|control-mode=manual";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2275,7 +2275,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?control=localhost:5555|control-mode=manual";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2305,7 +2305,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?control=localhost:5555|control-mode=manual";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2333,7 +2333,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?control=localhost:5555|control-mode=manual";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2363,7 +2363,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?control=localhost:5555|control-mode=manual";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2386,7 +2386,7 @@ class DriverConductorTest
         final long correlationId = 3, clientId = 1;
         final int streamId = 444;
         final String channel = "aeron:udp?endpoint=localhost:7777";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2396,7 +2396,7 @@ class DriverConductorTest
         publication.channelEndpoint().indicateClosing();
 
         final long secondCorrelationId = 33333;
-        driverConductor.onAddNetworkPublication(channel, streamId, secondCorrelationId, clientId, false);
+        driverConductor.onAddNetworkPublication(channel, streamId, secondCorrelationId, clientId, false, false);
 
         doWorkUntilComplete();
 
@@ -2413,7 +2413,7 @@ class DriverConductorTest
         final long correlationId = -13, clientId = 10;
         final int streamId = 1000;
         final String channel = "aeron:udp?endpoint=localhost:5555";
-        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, true);
+        driverConductor.onAddNetworkPublication(channel, streamId, correlationId, clientId, true, false);
 
         doWorkUntilComplete();
 
@@ -2422,7 +2422,7 @@ class DriverConductorTest
         final NetworkPublication publication = captor.getValue();
 
         final long secondCorrelationId = 51;
-        driverConductor.onAddNetworkPublication(channel, streamId, secondCorrelationId, clientId, true);
+        driverConductor.onAddNetworkPublication(channel, streamId, secondCorrelationId, clientId, true, false);
 
         // needs to cycles to get past log buffer creation in order to verify second state check
         doWork();

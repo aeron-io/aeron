@@ -38,7 +38,7 @@ public final class ControlProtocolEvents
      *
      * @since 1.49.0
      */
-    public static final int CONTROL_PROTOCOL_MINOR_VERSION = 0;
+    public static final int CONTROL_PROTOCOL_MINOR_VERSION = 1;
 
     /**
      * Patch version of the control protocol between client and the media driver.
@@ -155,6 +155,14 @@ public final class ControlProtocolEvents
      * @since 1.49.0
      */
     public static final int GET_NEXT_AVAILABLE_SESSION_ID = 0x12;
+
+    /**
+     * Add an Exclusive Publication that does not require buffer cleanup to be performed by the media driver, i.e.
+     * which pre-zeroes next fragment upon write.
+     *
+     * @since 1.55.0
+     */
+    public static final int ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP = 0x13;
 
     // Media Driver to Clients
 

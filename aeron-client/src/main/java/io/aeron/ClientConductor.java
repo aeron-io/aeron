@@ -55,6 +55,8 @@ import static io.aeron.AeronCounters.SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION;
 import static io.aeron.AeronCounters.appendToLabel;
 import static io.aeron.AeronCounters.formatVersionInfo;
 import static io.aeron.ErrorCode.CHANNEL_ENDPOINT_ERROR;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP;
 import static io.aeron.status.HeartbeatTimestamp.HEARTBEAT_TYPE_ID;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
@@ -71,6 +73,8 @@ final class ClientConductor implements Agent
     private static final long NO_CORRELATION_ID = NULL_VALUE;
     private static final long EXPLICIT_CLOSE_LINGER_NS = TimeUnit.SECONDS.toNanos(1);
     static final int CONTROL_PROTOCOL_VERSION_WITH_NEXT_AVAILABLE_SESSION_ID_COMMAND = SemanticVersion.compose(1, 0, 0);
+    static final int CONTROL_PROTOCOL_VERSION_WITH_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP =
+        SemanticVersion.compose(1, 1, 0);
 
     final int controlProtocolVersion;
     private final long idleSleepDurationNs;
@@ -153,9 +157,9 @@ final class ClientConductor implements Agent
 
         if (RECORD_ALLOCATED == countersReader.getCounterState(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION) &&
             DRIVER_SYSTEM_COUNTER_TYPE_ID ==
-            countersReader.getCounterTypeId(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION) &&
+                countersReader.getCounterTypeId(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION) &&
             SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION ==
-            countersReader.getCounterRegistrationId(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION))
+                countersReader.getCounterRegistrationId(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION))
         {
             controlProtocolVersion = (int)countersReader.getCounterValue(SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION);
         }
@@ -556,8 +560,7 @@ final class ClientConductor implements Agent
             ensureActive();
             ensureNotReentrant();
 
-            final long registrationId = driverProxy.addExclusivePublication(channel, streamId);
-            stashedChannelByRegistrationId.put(registrationId, channel);
+            final long registrationId = sendAddExclusivePublicationCommand(channel, streamId);
             awaitResponse(registrationId);
 
             return (ExclusivePublication)resourceByRegIdMap.get(registrationId);
@@ -566,6 +569,16 @@ final class ClientConductor implements Agent
         {
             clientLock.unlock();
         }
+    }
+
+    private long sendAddExclusivePublicationCommand(final String channel, final int streamId)
+    {
+        final int commandId =
+            controlProtocolVersion >= CONTROL_PROTOCOL_VERSION_WITH_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP ?
+            ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP : ADD_EXCLUSIVE_PUBLICATION;
+        final long registrationId = driverProxy.addExclusivePublication(commandId, channel, streamId);
+        stashedChannelByRegistrationId.put(registrationId, channel);
+        return registrationId;
     }
 
     long asyncAddPublication(final String channel, final int streamId)
@@ -596,8 +609,7 @@ final class ClientConductor implements Agent
             ensureActive();
             ensureNotReentrant();
 
-            final long registrationId = driverProxy.addExclusivePublication(channel, streamId);
-            stashedChannelByRegistrationId.put(registrationId, channel);
+            final long registrationId = sendAddExclusivePublicationCommand(channel, streamId);
             asyncCommandIdSet.add(registrationId);
 
             return registrationId;
@@ -1876,7 +1888,7 @@ final class ClientConductor implements Agent
 
             throw new ConductorServiceTimeoutException(
                 "service interval exceeded: timeout=" + SystemUtil.formatDuration(interServiceTimeoutNs) +
-                ", interval=" + SystemUtil.formatDuration(nowNs - timeOfLastServiceNs));
+                    ", interval=" + SystemUtil.formatDuration(nowNs - timeOfLastServiceNs));
         }
     }
 
@@ -1917,7 +1929,7 @@ final class ClientConductor implements Agent
                             countersReader.metaDataBuffer(),
                             counterId,
                             " name=" + ctx.clientName() + " " +
-                            formatVersionInfo(AeronVersion.VERSION, AeronVersion.GIT_SHA));
+                                formatVersionInfo(AeronVersion.VERSION, AeronVersion.GIT_SHA));
                         timeOfLastKeepAliveNs = nowNs;
                     }
                     catch (final RuntimeException ex)  // a race caused by the driver timing out the client

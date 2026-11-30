@@ -56,6 +56,7 @@ import java.util.function.ToIntFunction;
 import static io.aeron.AeronCounters.DRIVER_SYSTEM_COUNTER_TYPE_ID;
 import static io.aeron.AeronCounters.SYSTEM_COUNTER_ID_CONTROL_PROTOCOL_VERSION;
 import static io.aeron.ErrorCode.INVALID_CHANNEL;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION;
 import static io.aeron.logbuffer.LogBufferDescriptor.PARTITION_COUNT;
 import static io.aeron.logbuffer.LogBufferDescriptor.TERM_MIN_LENGTH;
 import static java.lang.Boolean.TRUE;
@@ -834,7 +835,8 @@ class ClientConductorTest
                 publicationReady.logFileName(logFileName);
                 return publicationReady.length();
             });
-        when(driverProxy.addExclusivePublication(channel, streamId)).thenReturn(publicationId);
+        when(driverProxy.addExclusivePublication(ADD_EXCLUSIVE_PUBLICATION, channel, streamId))
+            .thenReturn(publicationId);
         final ExclusivePublication publication = conductor.addExclusivePublication(channel, streamId);
         assertNotNull(publication);
 
@@ -862,7 +864,8 @@ class ClientConductorTest
                 publicationReady.logFileName(logFileName);
                 return publicationReady.length();
             });
-        when(driverProxy.addExclusivePublication(channel, streamId)).thenReturn(publicationId);
+        when(driverProxy.addExclusivePublication(ADD_EXCLUSIVE_PUBLICATION, channel, streamId))
+            .thenReturn(publicationId);
         final ExclusivePublication publication = conductor.addExclusivePublication(channel, streamId);
         assertNotNull(publication);
 

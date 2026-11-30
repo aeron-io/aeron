@@ -684,6 +684,8 @@ public final class DriverTracing
                 return CMD_IN_REMOVE_DESTINATION_BY_ID;
             case REJECT_IMAGE:
                 return CMD_IN_REJECT_IMAGE;
+            case ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP:
+                return CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP;
             default:
                 return null;
         }

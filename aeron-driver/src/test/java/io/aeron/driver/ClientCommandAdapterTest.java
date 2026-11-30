@@ -27,6 +27,7 @@ import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.concurrent.ringbuffer.RingBuffer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -88,7 +89,7 @@ class ClientCommandAdapterTest
         final String expectedErrorMessage = exception.getClass().getName() + " : " + exception.getMessage();
         doThrow(exception)
             .when(driverConductor)
-            .onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+            .onAddNetworkPublication(channel, streamId, correlationId, clientId, false, false);
         publicationMsgFlyweight.wrap(buffer, 0)
             .clientId(clientId)
             .correlationId(correlationId);
@@ -100,7 +101,8 @@ class ClientCommandAdapterTest
             ControlProtocolEvents.ADD_PUBLICATION, buffer, 0, publicationMsgFlyweight.length());
 
         final InOrder inOrder = inOrder(driverConductor, errorHandler, clientProxy);
-        inOrder.verify(driverConductor).onAddNetworkPublication(channel, streamId, correlationId, clientId, false);
+        inOrder.verify(driverConductor).onAddNetworkPublication(
+            channel, streamId, correlationId, clientId, false, false);
         inOrder.verify(errorHandler).onError(exception);
         inOrder.verify(clientProxy).onError(correlationId, expectedErrorCode, expectedErrorMessage);
         inOrder.verifyNoMoreInteractions();
@@ -118,7 +120,7 @@ class ClientCommandAdapterTest
         final String expectedErrorMessage = exception.getMessage();
         doThrow(exception)
             .when(driverConductor)
-            .onAddIpcPublication(channel, streamId, correlationId, clientId, false);
+            .onAddIpcPublication(channel, streamId, correlationId, clientId, false, false);
         publicationMsgFlyweight.wrap(buffer, 0)
             .clientId(clientId)
             .correlationId(correlationId);
@@ -130,7 +132,7 @@ class ClientCommandAdapterTest
             ControlProtocolEvents.ADD_PUBLICATION, buffer, 0, publicationMsgFlyweight.length());
 
         final InOrder inOrder = inOrder(driverConductor, errorHandler, clientProxy);
-        inOrder.verify(driverConductor).onAddIpcPublication(channel, streamId, correlationId, clientId, false);
+        inOrder.verify(driverConductor).onAddIpcPublication(channel, streamId, correlationId, clientId, false, false);
         inOrder.verify(errorHandler).onError(exception);
         inOrder.verify(clientProxy).onError(correlationId, expectedErrorCode, expectedErrorMessage);
         inOrder.verifyNoMoreInteractions();
@@ -151,7 +153,7 @@ class ClientCommandAdapterTest
             LangUtil.rethrowUnchecked(exception);
             return null;
         }).when(driverConductor)
-            .onAddIpcPublication(channel, streamId, correlationId, clientId, false);
+            .onAddIpcPublication(channel, streamId, correlationId, clientId, false, false);
         publicationMsgFlyweight.wrap(buffer, 0)
             .clientId(clientId)
             .correlationId(correlationId);
@@ -163,9 +165,59 @@ class ClientCommandAdapterTest
             ControlProtocolEvents.ADD_PUBLICATION, buffer, 0, publicationMsgFlyweight.length());
 
         final InOrder inOrder = inOrder(driverConductor, errorHandler, clientProxy);
-        inOrder.verify(driverConductor).onAddIpcPublication(channel, streamId, correlationId, clientId, false);
+        inOrder.verify(driverConductor).onAddIpcPublication(channel, streamId, correlationId, clientId, false, false);
         inOrder.verify(errorHandler).onError(exception);
         inOrder.verify(clientProxy).onError(correlationId, expectedErrorCode, expectedErrorMessage);
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION + ",false",
+        ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP + ",true" })
+    void shouldHandleAddExclusivePublicationIpc(final int command, final boolean expectedSkipBufferCleanup)
+    {
+        final long clientId = 109;
+        final long correlationId = 42;
+        final int streamId = 100;
+        final String channel = "aeron:ipc";
+        publicationMsgFlyweight.wrap(buffer, 0)
+            .clientId(clientId)
+            .correlationId(correlationId);
+        publicationMsgFlyweight
+            .streamId(streamId)
+            .channel(channel);
+
+        clientCommandAdapter.onMessage(command, buffer, 0, publicationMsgFlyweight.length());
+
+        final InOrder inOrder = inOrder(driverConductor, errorHandler, clientProxy);
+        inOrder.verify(driverConductor).onAddIpcPublication(
+            channel, streamId, correlationId, clientId, true, expectedSkipBufferCleanup);
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION + ",false",
+        ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP + ",true" })
+    void shouldHandleAddExclusivePublicationNetwork(final int command, final boolean expectedSkipBufferCleanup)
+    {
+        final long clientId = 11;
+        final long correlationId = 10;
+        final int streamId = -7;
+        final String channel = "aeron:udp?endpoint=localhost:5050";
+        publicationMsgFlyweight.wrap(buffer, 0)
+            .clientId(clientId)
+            .correlationId(correlationId);
+        publicationMsgFlyweight
+            .streamId(streamId)
+            .channel(channel);
+
+        clientCommandAdapter.onMessage(command, buffer, 0, publicationMsgFlyweight.length());
+
+        final InOrder inOrder = inOrder(driverConductor, errorHandler, clientProxy);
+        inOrder.verify(driverConductor).onAddNetworkPublication(
+            channel, streamId, correlationId, clientId, true, expectedSkipBufferCleanup);
         inOrder.verifyNoMoreInteractions();
     }
 

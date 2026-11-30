@@ -15,12 +15,42 @@
  */
 package io.aeron;
 
-import io.aeron.command.*;
+import io.aeron.command.ControlProtocolEvents;
+import io.aeron.command.CorrelatedMessageFlyweight;
+import io.aeron.command.CounterMessageFlyweight;
+import io.aeron.command.DestinationByIdMessageFlyweight;
+import io.aeron.command.DestinationMessageFlyweight;
+import io.aeron.command.GetNextAvailableSessionIdMessageFlyweight;
+import io.aeron.command.PublicationMessageFlyweight;
+import io.aeron.command.RejectImageFlyweight;
+import io.aeron.command.RemoveCounterFlyweight;
+import io.aeron.command.RemovePublicationFlyweight;
+import io.aeron.command.RemoveSubscriptionFlyweight;
+import io.aeron.command.StaticCounterMessageFlyweight;
+import io.aeron.command.SubscriptionMessageFlyweight;
+import io.aeron.command.TerminateDriverFlyweight;
 import io.aeron.exceptions.AeronException;
 import org.agrona.DirectBuffer;
 import org.agrona.concurrent.ringbuffer.RingBuffer;
 
-import static io.aeron.command.ControlProtocolEvents.*;
+import static io.aeron.command.ControlProtocolEvents.ADD_COUNTER;
+import static io.aeron.command.ControlProtocolEvents.ADD_DESTINATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP;
+import static io.aeron.command.ControlProtocolEvents.ADD_PUBLICATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_RCV_DESTINATION;
+import static io.aeron.command.ControlProtocolEvents.ADD_STATIC_COUNTER;
+import static io.aeron.command.ControlProtocolEvents.ADD_SUBSCRIPTION;
+import static io.aeron.command.ControlProtocolEvents.CLIENT_CLOSE;
+import static io.aeron.command.ControlProtocolEvents.GET_NEXT_AVAILABLE_SESSION_ID;
+import static io.aeron.command.ControlProtocolEvents.REJECT_IMAGE;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_COUNTER;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_DESTINATION;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_DESTINATION_BY_ID;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_PUBLICATION;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_RCV_DESTINATION;
+import static io.aeron.command.ControlProtocolEvents.REMOVE_SUBSCRIPTION;
+import static io.aeron.command.ControlProtocolEvents.TERMINATE_DRIVER;
 
 /**
  * Separates the concern of communicating with the client conductor away from the rest of the client.
@@ -104,34 +134,18 @@ public final class DriverProxy
      * @param channel  uri in string format.
      * @param streamId within the channel.
      * @return the correlation id for the command.
+     * @see ControlProtocolEvents#ADD_EXCLUSIVE_PUBLICATION
      */
     public long addExclusivePublication(final String channel, final int streamId)
     {
-        final long correlationId = toDriverCommandBuffer.nextCorrelationId();
-        final int length = PublicationMessageFlyweight.computeLength(channel.length());
-        final int index = toDriverCommandBuffer.tryClaim(ADD_EXCLUSIVE_PUBLICATION, length);
-        if (index < 0)
-        {
-            throw new AeronException("failed to write add exclusive publication command");
-        }
-
-        publicationMessageFlyweight
-            .wrap(toDriverCommandBuffer.buffer(), index)
-            .streamId(streamId)
-            .channel(channel)
-            .clientId(clientId)
-            .correlationId(correlationId);
-
-        toDriverCommandBuffer.commit(index);
-
-        return correlationId;
+        return addExclusivePublication(ADD_EXCLUSIVE_PUBLICATION, channel, streamId);
     }
 
     /**
      * Instruct the driver to remove a publication by its registration id.
      *
      * @param registrationId for the publication to be removed.
-     * @param revoke whether the publication is being revoked.
+     * @param revoke         whether the publication is being revoked.
      * @return the correlation id for the command.
      */
     public long removePublication(final long registrationId, final boolean revoke)
@@ -273,7 +287,7 @@ public final class DriverProxy
     /**
      * Remove a destination from the send channel of an existing MDC Publication.
      *
-     * @param publicationRegistrationId  of the Publication.
+     * @param publicationRegistrationId of the Publication.
      * @param destinationRegistrationId used for the {@link #addDestination(long, String)} command.
      * @return the correlation id for the command.
      */
@@ -503,9 +517,9 @@ public final class DriverProxy
      * Reject a specific image.
      *
      * @param imageCorrelationId of the image to be invalidated
-     * @param position      of the image when invalidation occurred
-     * @param reason        user supplied reason for invalidation, reported back to publication
-     * @return              the correlationId of the request for invalidation.
+     * @param position           of the image when invalidation occurred
+     * @param reason             user supplied reason for invalidation, reported back to publication
+     * @return the correlationId of the request for invalidation.
      */
     public long rejectImage(
         final long imageCorrelationId,
@@ -618,6 +632,34 @@ public final class DriverProxy
             .streamId(streamId)
             .correlationId(correlationId)
             .clientId(clientId);
+
+        toDriverCommandBuffer.commit(index);
+
+        return correlationId;
+    }
+
+    long addExclusivePublication(
+        final int commandId, final String channel, final int streamId)
+    {
+        if (ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP != commandId && ADD_EXCLUSIVE_PUBLICATION != commandId)
+        {
+            throw new IllegalArgumentException("invalid command for add exclusive publication: " + commandId);
+        }
+
+        final long correlationId = toDriverCommandBuffer.nextCorrelationId();
+        final int length = PublicationMessageFlyweight.computeLength(channel.length());
+        final int index = toDriverCommandBuffer.tryClaim(commandId, length);
+        if (index < 0)
+        {
+            throw new AeronException("failed to write add exclusive publication command");
+        }
+
+        publicationMessageFlyweight
+            .wrap(toDriverCommandBuffer.buffer(), index)
+            .streamId(streamId)
+            .channel(channel)
+            .clientId(clientId)
+            .correlationId(correlationId);
 
         toDriverCommandBuffer.commit(index);
 

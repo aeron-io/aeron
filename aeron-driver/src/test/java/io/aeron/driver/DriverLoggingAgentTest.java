@@ -24,8 +24,8 @@ import io.aeron.Publication;
 import io.aeron.Subscription;
 import io.aeron.UnavailableImageHandler;
 import io.aeron.driver.logging.DriverEventCode;
-import io.aeron.logging.EventConfiguration;
 import io.aeron.logbuffer.FragmentHandler;
+import io.aeron.logging.EventConfiguration;
 import io.aeron.test.InterruptAfter;
 import io.aeron.test.InterruptingTestCallback;
 import io.aeron.test.Tests;
@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static io.aeron.CommonContext.IPC_CHANNEL;
-import static io.aeron.driver.logging.DriverEventCode.CMD_IN_ADD_EXCLUSIVE_PUBLICATION;
+import static io.aeron.driver.logging.DriverEventCode.CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP;
 import static io.aeron.driver.logging.DriverEventCode.CMD_IN_ADD_PUBLICATION;
 import static io.aeron.driver.logging.DriverEventCode.CMD_IN_ADD_SUBSCRIPTION;
 import static io.aeron.driver.logging.DriverEventCode.CMD_IN_CLIENT_CLOSE;
@@ -134,7 +134,7 @@ public class DriverLoggingAgentTest
         testLogExclusivePublicationMediaDriverEvents(NETWORK_CHANNEL, EnumSet.of(
             FRAME_IN,
             FRAME_OUT,
-            CMD_IN_ADD_EXCLUSIVE_PUBLICATION,
+            CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP,
             CMD_IN_REMOVE_PUBLICATION,
             CMD_IN_ADD_SUBSCRIPTION,
             CMD_IN_REMOVE_SUBSCRIPTION,
@@ -181,7 +181,7 @@ public class DriverLoggingAgentTest
     void logAllExclusivePublicationIpcChannel()
     {
         testLogExclusivePublicationMediaDriverEvents(IPC_CHANNEL, EnumSet.of(
-            CMD_IN_ADD_EXCLUSIVE_PUBLICATION,
+            CMD_IN_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP,
             CMD_IN_REMOVE_PUBLICATION,
             CMD_IN_ADD_SUBSCRIPTION,
             CMD_IN_REMOVE_SUBSCRIPTION,
