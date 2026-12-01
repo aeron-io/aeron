@@ -372,7 +372,7 @@ const char *aeron_uri_find_param_value(const aeron_uri_params_t *uri_params, con
  * followed by decimal digits only, so no leading whitespace, no hexadecimal or octal prefixes and no trailing
  * characters. Sets errno on failure.
  */
-static int aeron_uri_parse_decimal(const char *value_str, long long *value)
+int aeron_uri_parse_decimal(const char *value_str, long long *value)
 {
     const char *digits = ('-' == *value_str || '+' == *value_str) ? value_str + 1 : value_str;
     if (!isdigit((unsigned char)*digits))
@@ -556,11 +556,8 @@ int aeron_uri_get_timeout(aeron_uri_params_t *uri_params, const char *param_name
 
 int64_t aeron_uri_parse_tag(const char *tag_str)
 {
-    errno = 0;
-    char *end_ptr = NULL;
-    unsigned long value = strtoul(tag_str, &end_ptr, 10);
-
-    if ((0 == value && 0 != errno) || end_ptr == tag_str)
+    long long value;
+    if (aeron_uri_parse_decimal(tag_str, &value) < 0)
     {
         return AERON_URI_INVALID_TAG;
     }
