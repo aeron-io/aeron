@@ -101,6 +101,12 @@ int aeron_uri_parse_params(char *uri, aeron_uri_parse_callback_t param_func, voi
         }
     }
 
+    if (state == PARAM_KEY && NULL != param_key)
+    {
+        AERON_SET_ERR(-AERON_ERROR_CODE_INVALID_CHANNEL, "%s", "invalid end of key");
+        return -1;
+    }
+
     if (state == PARAM_VALUE)
     {
         if (NULL == param_value)

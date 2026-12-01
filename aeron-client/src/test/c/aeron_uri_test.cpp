@@ -132,6 +132,32 @@ TEST_F(UriTest, shouldRejectWithInvalidParams)
     EXPECT_EQ(AERON_URI_PARSE("aeron:udp?add|ress=224.10.9.8", &m_uri), -1);
 }
 
+TEST_F(UriTest, shouldRejectKeyWithoutValue)
+{
+    const char *uris[] =
+        {
+            "aeron:ipc?sparse",
+            "aeron:ipc?sparse|mtu=1408",
+            "aeron:ipc?mtu=1408|sparse",
+            "aeron:udp?endpoint=localhost:4652|reliable",
+            "aeron:udp?endpoint=localhost:4652|alias=a|tether"
+        };
+
+    for (const char *uri : uris)
+    {
+        EXPECT_EQ(AERON_URI_PARSE(uri, &m_uri), -1) << uri;
+        EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("invalid end of key")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(UriTest, shouldParseWithTrailingParamSeparator)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:4652|", &m_uri), 0);
+    EXPECT_EQ(std::string(m_uri.params.udp.endpoint), "localhost:4652");
+    EXPECT_EQ(m_uri.params.udp.additional_params.length, 0u);
+}
+
 TEST_F(UriTest, shouldRejectEmptyParamValue)
 {
     const char *uris[] =
