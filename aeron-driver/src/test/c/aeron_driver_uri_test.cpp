@@ -518,6 +518,33 @@ TEST_F(DriverUriTest, ipcResponseChannels)
     EXPECT_TRUE(params.is_response);
 }
 
+TEST_F(DriverUriTest, shouldAcceptStreamIdParamThatMatchesThePublication)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?alias=x|stream-id=42", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), 0) << aeron_errmsg();
+}
+
+TEST_F(DriverUriTest, shouldAcceptPublicationWithoutStreamIdParam)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:8080", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), 0) << aeron_errmsg();
+}
+
+TEST_F(DriverUriTest, shouldRejectStreamIdParamThatDoesNotMatchThePublication)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:8080|stream-id=-19", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 2112), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()), ::testing::HasSubstr("stream-id=-19 does not match provided streamId=2112"));
+}
+
+TEST_F(DriverUriTest, shouldRejectStreamIdParamThatIsNotANumber)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?stream-id=abc", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse stream-id=abc"));
+}
+
 class UriResolverTest : public testing::Test
 {
 public:

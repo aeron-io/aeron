@@ -4070,7 +4070,8 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_ipc_pu
             return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
         }
 
-        if (aeron_diver_uri_publication_params(&aeron_uri_params, &command->params, conductor, command->is_exclusive) < 0)
+        if (aeron_diver_uri_publication_params(&aeron_uri_params, &command->params, conductor, command->is_exclusive) < 0 ||
+            aeron_publication_params_validate_stream_id(&aeron_uri_params, command->original_command.stream_id) < 0)
         {
             AERON_APPEND_ERR("%s", "failed to parse IPC publication params");
             aeron_uri_close(&aeron_uri_params);
@@ -4233,9 +4234,11 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
     aeron_driver_conductor_t *conductor, aeron_driver_client_command_add_network_publication_t *async_command)
 {
     aeron_udp_channel_t *udp_channel = async_command->base.async_parse.channel;
+    aeron_publication_command_t *command = async_command->base.original_command;
     bool is_exclusive = async_command->is_exclusive;
 
     if (aeron_diver_uri_publication_params(&udp_channel->uri, &async_command->channel_params, conductor, is_exclusive) < 0 ||
+        aeron_publication_params_validate_stream_id(&udp_channel->uri, command->stream_id) < 0 ||
         aeron_driver_conductor_validate_experimental_features(
             conductor->context->enable_experimental_features, udp_channel) < 0 ||
         aeron_driver_conductor_validate_endpoint_for_publication(udp_channel) < 0 ||
