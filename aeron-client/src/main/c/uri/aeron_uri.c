@@ -451,11 +451,11 @@ int aeron_uri_get_bool(aeron_uri_params_t *uri_params, const char *key, bool *re
     const char *value_str = aeron_uri_find_param_value(uri_params, key);
     if (value_str != NULL)
     {
-        if (strncmp("true", value_str, strlen("true")) == 0)
+        if (strcmp("true", value_str) == 0)
         {
             *retval = true;
         }
-        else if (strncmp("false", value_str, strlen("false")) == 0)
+        else if (strcmp("false", value_str) == 0)
         {
             *retval = false;
         }
@@ -498,11 +498,11 @@ int aeron_uri_get_ats(aeron_uri_params_t *uri_params, aeron_uri_ats_status_t *ur
     *uri_ats_status = AERON_URI_ATS_STATUS_DEFAULT;
     if (value_str != NULL)
     {
-        if (strncmp("true", value_str, strlen("true")) == 0)
+        if (strcmp("true", value_str) == 0)
         {
             *uri_ats_status = AERON_URI_ATS_STATUS_ENABLED;
         }
-        else if (strncmp("false", value_str, strlen("false")) == 0)
+        else if (strcmp("false", value_str) == 0)
         {
             *uri_ats_status = AERON_URI_ATS_STATUS_DISABLED;
         }
