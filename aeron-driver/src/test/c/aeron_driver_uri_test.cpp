@@ -394,6 +394,40 @@ TEST_F(DriverUriTest, shouldDefaultMediaReceiveTimestampOffsetToAeronNullValue)
     EXPECT_EQ(AERON_NULL_VALUE, offset);
 }
 
+TEST_F(DriverUriTest, shouldParseTimestampOffsetAsDecimal)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|channel-rcv-ts-offset=016", &m_uri), 0);
+
+    int32_t offset = 0;
+    ASSERT_EQ(0, aeron_driver_uri_get_timestamp_offset(&m_uri, "channel-rcv-ts-offset", &offset)) << aeron_errmsg();
+    EXPECT_EQ(16, offset);
+}
+
+TEST_F(DriverUriTest, shouldRejectTimestampOffsetThatIsNotADecimalInt32)
+{
+    const char *values[] = { "0x10", " 8", "8abc", "4294967304" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:udp?endpoint=224.10.9.8|channel-snd-ts-offset=") + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        int32_t offset = 0;
+        EXPECT_EQ(-1, aeron_driver_uri_get_timestamp_offset(&m_uri, "channel-snd-ts-offset", &offset)) << uri;
+        EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Invalid channel-snd-ts-offset")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectEntityTagThatIsNotDecimal)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?tags=1001, 1002", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Entity tag invalid:  1002"));
+}
+
 TEST_F(DriverUriTest, shouldParseAndDefaultResponseCorrelationId)
 {
     aeron_driver_uri_publication_params_t params;
