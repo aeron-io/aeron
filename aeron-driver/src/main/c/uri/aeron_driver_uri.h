@@ -91,6 +91,8 @@ int aeron_publication_params_validate_mtu_for_sndbuf(
     size_t context_socket_sndbuf,
     size_t os_default_socket_sndbuf);
 
+int aeron_publication_params_validate_stream_id(aeron_uri_t *uri, int32_t stream_id);
+
 int aeron_driver_uri_get_timestamp_offset(aeron_uri_t *uri, const char *key, int32_t *offset);
 const char *aeron_driver_uri_get_offset_info(int32_t offset);
 

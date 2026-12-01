@@ -459,6 +459,29 @@ TEST_F(DriverConductorIpcTest, shouldErrorWithUnknownIpcSessionIdTag)
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorIpcTest, shouldAddIpcPublicationWithMatchingStreamIdParam)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id, AERON_IPC_CHANNEL "?stream-id=101", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_ipc_publications(&m_conductor.m_conductor), 1u);
+}
+
+TEST_F(DriverConductorIpcTest, shouldErrorWhenStreamIdParamDoesNotMatchIpcPublication)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id, AERON_IPC_CHANNEL "?stream-id=102", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_ipc_publications(&m_conductor.m_conductor), 0u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
 TEST_F(DriverConductorIpcTest, shouldNotResolveIpcSessionIdTagAgainstNetworkPublication)
 {
     int64_t client_id = nextCorrelationId();

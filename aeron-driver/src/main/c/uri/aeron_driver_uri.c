@@ -674,6 +674,32 @@ int aeron_publication_params_validate_mtu_for_sndbuf(
     return 0;
 }
 
+int aeron_publication_params_validate_stream_id(aeron_uri_t *uri, int32_t stream_id)
+{
+    aeron_uri_params_t *uri_params = AERON_URI_IPC == uri->type ?
+        &uri->params.ipc.additional_params : &uri->params.udp.additional_params;
+
+    int32_t uri_stream_id;
+    int parse_result = aeron_uri_get_int32(uri_params, AERON_URI_STREAM_ID_KEY, &uri_stream_id);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+
+    if (parse_result > 0 && uri_stream_id != stream_id)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "%s=%" PRId32 " does not match provided streamId=%" PRId32,
+            AERON_URI_STREAM_ID_KEY,
+            uri_stream_id,
+            stream_id);
+        return -1;
+    }
+
+    return 0;
+}
+
 int aeron_driver_uri_get_timestamp_offset(aeron_uri_t *uri, const char *key, int32_t *offset)
 {
     *offset = AERON_NULL_VALUE;
