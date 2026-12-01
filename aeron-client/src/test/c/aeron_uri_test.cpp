@@ -210,6 +210,39 @@ TEST_F(UriTest, shouldRejectIntParamsThatAreNotDecimal)
     }
 }
 
+TEST_F(UriTest, shouldParseBoolParamsFromTrueAndFalse)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?sparse=true|eos=false|ats=true", &m_uri), 0);
+
+    bool value = false;
+    EXPECT_EQ(1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_SPARSE_TERM_KEY, &value));
+    EXPECT_TRUE(value);
+    EXPECT_EQ(1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_EOS_KEY, &value));
+    EXPECT_FALSE(value);
+
+    aeron_uri_ats_status_t ats_status = AERON_URI_ATS_STATUS_DEFAULT;
+    EXPECT_EQ(1, aeron_uri_get_ats(&m_uri.params.ipc.additional_params, &ats_status));
+    EXPECT_EQ(AERON_URI_ATS_STATUS_ENABLED, ats_status);
+}
+
+TEST_F(UriTest, shouldRejectBoolParamsThatAreNotExactlyTrueOrFalse)
+{
+    const char *values[] = { "true1", "trueish", "true ", "falsey", "false0", "TRUE", "False", "yes", "1" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:ipc?sparse=") + value + "|ats=" + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        bool parsed = false;
+        EXPECT_EQ(-1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_SPARSE_TERM_KEY, &parsed))
+            << value;
+        aeron_uri_ats_status_t ats_status = AERON_URI_ATS_STATUS_DEFAULT;
+        EXPECT_EQ(-1, aeron_uri_get_ats(&m_uri.params.ipc.additional_params, &ats_status)) << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
 TEST_F(UriTest, shouldParseKnownUriTransportWithoutParamsIpcNoSeparator)
 {
     EXPECT_EQ(AERON_URI_PARSE("aeron:ipc", &m_uri), 0);
