@@ -2721,6 +2721,7 @@ typedef struct aeron_driver_client_command_add_ipc_publication_stct
     aeron_driver_conductor_client_command_t base;
     aeron_driver_client_command_add_ipc_publication_state_t state;
     bool is_exclusive;
+    bool no_buffer_cleanup;
     aeron_driver_uri_publication_params_t params;
     aeron_driver_native_resource_agent_command_result_t log_buffer_result;
     aeron_mapped_raw_log_t *mapped_raw_log;
@@ -2744,6 +2745,7 @@ typedef struct aeron_driver_client_command_add_network_publication_stct
 {
     aeron_driver_client_command_async_parse_t base;
     bool is_exclusive;
+    bool no_buffer_cleanup;
     aeron_driver_client_command_add_network_publication_state_t state;
     aeron_driver_uri_publication_params_t channel_params;
     aeron_driver_native_resource_agent_command_result_t log_buffer_result;
@@ -2945,11 +2947,11 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
 
             if (strncmp(channel, AERON_IPC_CHANNEL, AERON_IPC_CHANNEL_LEN) == 0)
             {
-                result = aeron_driver_conductor_on_add_ipc_publication(conductor, command, false);
+                result = aeron_driver_conductor_on_add_ipc_publication(conductor, command, false, false);
             }
             else
             {
-                result = aeron_driver_conductor_on_add_network_publication(conductor, command, false);
+                result = aeron_driver_conductor_on_add_network_publication(conductor, command, false, false);
             }
             break;
         }
@@ -2969,11 +2971,11 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
 
             if (strncmp(channel, AERON_IPC_CHANNEL, AERON_IPC_CHANNEL_LEN) == 0)
             {
-                result = aeron_driver_conductor_on_add_ipc_publication(conductor, command, true);
+                result = aeron_driver_conductor_on_add_ipc_publication(conductor, command, true, false);
             }
             else
             {
-                result = aeron_driver_conductor_on_add_network_publication(conductor, command, true);
+                result = aeron_driver_conductor_on_add_network_publication(conductor, command, true, false);
             }
             break;
         }
@@ -3319,6 +3321,30 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
             correlation_id = command->correlated.correlation_id;
 
             aeron_driver_conductor_on_get_next_available_session_id(conductor, command);
+            break;
+        }
+
+        case AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP:
+        {
+            aeron_publication_command_t *command = (aeron_publication_command_t *)message;
+
+            if (length < sizeof(aeron_publication_command_t) ||
+                length < (sizeof(aeron_publication_command_t) + command->channel_length))
+            {
+                goto malformed_command;
+            }
+
+            correlation_id = command->correlated.correlation_id;
+            const char *channel = (const char *)message + sizeof(aeron_publication_command_t);
+
+            if (strncmp(channel, AERON_IPC_CHANNEL, AERON_IPC_CHANNEL_LEN) == 0)
+            {
+                result = aeron_driver_conductor_on_add_ipc_publication(conductor, command, true, true);
+            }
+            else
+            {
+                result = aeron_driver_conductor_on_add_network_publication(conductor, command, true, true);
+            }
             break;
         }
 
@@ -3994,7 +4020,7 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_ipc_pu
         command->mapped_raw_log,
         command->log_file_name_length,
         command->log_file_name,
-        command->is_exclusive /* FIXME: Backwards compatibility is broken! */) < 0)
+        command->no_buffer_cleanup) < 0)
     {
         AERON_APPEND_ERR("%s", "");
         goto error;
@@ -4188,7 +4214,10 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_ipc_pu
 }
 
 int aeron_driver_conductor_on_add_ipc_publication(
-    aeron_driver_conductor_t *conductor, aeron_publication_command_t *command, bool is_exclusive)
+    aeron_driver_conductor_t *conductor,
+    aeron_publication_command_t *command,
+    bool is_exclusive,
+    bool no_buffer_cleanup)
 {
     aeron_driver_client_command_add_ipc_publication_t *async_command = NULL;
     if (aeron_alloc(
@@ -4203,6 +4232,7 @@ int aeron_driver_conductor_on_add_ipc_publication(
     async_command->base.free = aeron_driver_conductor_free_add_ipc_publication;
 
     async_command->is_exclusive = is_exclusive;
+    async_command->no_buffer_cleanup = no_buffer_cleanup;
     async_command->mapped_raw_log = NULL;
     async_command->log_file_name = NULL;
     async_command->log_file_name_length = 0;
@@ -4691,7 +4721,7 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
             async_command->mapped_raw_log,
             async_command->log_file_name_length,
             async_command->log_file_name,
-            async_command->is_exclusive /* FIXME: This is breaks compatibility */) < 0)
+            async_command->no_buffer_cleanup) < 0)
     {
         AERON_APPEND_ERR("uri=%.*s", uri_length, uri);
         goto error;
@@ -4754,7 +4784,10 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
 }
 
 int aeron_driver_conductor_on_add_network_publication(
-    aeron_driver_conductor_t *conductor, aeron_publication_command_t *command, bool is_exclusive)
+    aeron_driver_conductor_t *conductor,
+    aeron_publication_command_t *command,
+    bool is_exclusive,
+    bool no_buffer_cleanup)
 {
     aeron_driver_client_command_add_network_publication_t *async_client_command;
     size_t command_length = sizeof(aeron_publication_command_t) + command->channel_length;
@@ -4778,6 +4811,7 @@ int aeron_driver_conductor_on_add_network_publication(
 
     async_client_command->base.async_parse.is_destination = false;
     async_client_command->is_exclusive = is_exclusive;
+    async_client_command->no_buffer_cleanup = no_buffer_cleanup;
     async_client_command->endpoint = NULL;
     async_client_command->response_publication_image = NULL;
     async_client_command->mapped_raw_log = NULL;

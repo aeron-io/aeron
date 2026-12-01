@@ -504,8 +504,8 @@ TEST_F(DriverAgentTest, shouldNotEnableAnyEventsIfInvalidMask)
 
 TEST_F(DriverAgentTest, shouldCleanUpProperlyIfParsingOfDisabledEventsFails)
 {
-    char disabled_events[129];
-    disabled_events[128] = '\0';
+    char disabled_events[139];
+    disabled_events[sizeof(disabled_events) - 1] = '\0';
     for (int i = 0, len = sizeof(disabled_events) - 1; i < len; i += 2)
     {
         disabled_events[i] = 'x';

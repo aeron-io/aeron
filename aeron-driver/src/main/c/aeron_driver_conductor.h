@@ -480,10 +480,16 @@ int aeron_driver_conductor_link_ipc_subscriptions(
     aeron_driver_conductor_t *conductor, aeron_ipc_publication_t *publication);
 
 int aeron_driver_conductor_on_add_ipc_publication(
-    aeron_driver_conductor_t *conductor, aeron_publication_command_t *command, bool is_exclusive);
+    aeron_driver_conductor_t *conductor,
+    aeron_publication_command_t *command,
+    bool is_exclusive,
+    bool no_buffer_cleanup);
 
 int aeron_driver_conductor_on_add_network_publication(
-    aeron_driver_conductor_t *conductor, aeron_publication_command_t *command, bool is_exclusive);
+    aeron_driver_conductor_t *conductor,
+    aeron_publication_command_t *command,
+    bool is_exclusive,
+    bool no_buffer_cleanup);
 
 int aeron_driver_conductor_on_remove_publication(aeron_driver_conductor_t *conductor, aeron_remove_publication_command_t *command);
 
