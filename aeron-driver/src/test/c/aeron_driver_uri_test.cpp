@@ -510,6 +510,37 @@ TEST_F(DriverUriTest, shouldFailWithPublicationWindowMoreThanHalfTermLength)
     EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("pub-wnd=262144 must not exceed half the term-length=65536"));
 }
 
+TEST_F(DriverUriTest, shouldFailWithMtuGreaterThanMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=16384", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()),
+        ::testing::HasSubstr(
+            "MTU greater than max message length for term length: mtu=16384 maxMessageLength=8192 termLength=65536"));
+}
+
+TEST_F(DriverUriTest, shouldFailWithIpcMtuGreaterThanMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?term-length=65536|mtu=8224", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("mtu=8224 maxMessageLength=8192"));
+}
+
+TEST_F(DriverUriTest, shouldAcceptMtuEqualToMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=8192", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), 0) << aeron_errmsg();
+    EXPECT_EQ(params.mtu_length, 8192u);
+    EXPECT_EQ(params.term_length, 65536u);
+}
+
 TEST_F(DriverUriTest, ipcResponseChannels)
 {
     EXPECT_EQ(0, AERON_URI_PARSE("aeron:ipc?control-mode=response|alias=client1", &m_uri));

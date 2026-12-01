@@ -373,6 +373,19 @@ int aeron_diver_uri_publication_params(
         return -1;
     }
 
+    size_t max_message_length = aeron_compute_max_message_length(params->term_length);
+    if (params->mtu_length > max_message_length)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "MTU greater than max message length for term length: mtu=%" PRIu64 " maxMessageLength=%" PRIu64
+            " termLength=%" PRIu64,
+            (uint64_t)params->mtu_length,
+            (uint64_t)max_message_length,
+            (uint64_t)params->term_length);
+        return -1;
+    }
+
     params->publication_window_length = (int32_t)aeron_producer_window_length(
         AERON_URI_IPC == uri->type ? context->ipc_publication_window_length : context->publication_window_length,
         params->term_length);
