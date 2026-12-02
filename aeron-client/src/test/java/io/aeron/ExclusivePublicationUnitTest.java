@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static io.aeron.Publication.ADMIN_ACTION;
+import static io.aeron.Publication.MAX_POSITION_EXCEEDED;
 import static io.aeron.logbuffer.FrameDescriptor.FRAME_ALIGNMENT;
 import static io.aeron.logbuffer.LogBufferDescriptor.LOG_META_DATA_LENGTH;
 import static io.aeron.logbuffer.LogBufferDescriptor.TERM_MIN_LENGTH;
@@ -367,6 +368,17 @@ class ExclusivePublicationUnitTest
             assertThrowsExactly(IllegalArgumentException.class, () -> publication.offerBlock(dataBuffer, 0, length));
         assertEquals(
             "invalid block length: " + length + " is not a multiple of FRAME_ALIGNMENT=32", exception.getMessage());
+    }
+
+    @Test
+    void offerBlockShouldReturnMaxPositionReachedBeforeRotatingIntoTheNextTerm()
+    {
+        final ExclusivePublication publication = newPublication(0, Integer.MAX_VALUE, TERM_MIN_LENGTH);
+
+        assertEquals(MAX_POSITION_EXCEEDED, publication.offerBlock(dataBuffer, 0, 32));
+        assertEquals(publication.termOffset(), TERM_MIN_LENGTH);
+        assertEquals(publication.termId(), Integer.MAX_VALUE);
+        assertEquals(Integer.MAX_VALUE, activeTermCount(logBuffers.metaDataBuffer()));
     }
 
     private ExclusivePublication newPublication(final int initialTermId, final int termId, final int termOffset)

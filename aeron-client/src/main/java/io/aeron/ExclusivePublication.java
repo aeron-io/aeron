@@ -542,6 +542,10 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
         if (termOffset >= termBufferLength)
         {
+            if ((termBeginPosition + termBufferLength) >= maxPossiblePosition)
+            {
+                return MAX_POSITION_EXCEEDED;
+            }
             rotateTerm();
         }
 
