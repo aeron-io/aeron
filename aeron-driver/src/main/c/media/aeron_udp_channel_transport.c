@@ -28,6 +28,9 @@
 #endif
 
 #include "aeron_socket.h"
+#if defined(__linux__)
+#include <netinet/udp.h>
+#endif
 
 #include <string.h>
 #include <fcntl.h>
@@ -114,6 +117,7 @@ int aeron_udp_channel_transport_init(
     transport->recv_fd = -1;
     transport->bindings_clientd = NULL;
     transport->timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP_NONE;
+    transport->is_gso_disabled = false;
     transport->error_log = context->error_log;
     transport->errors_counter = aeron_system_counter_addr(context->system_counters, AERON_SYSTEM_COUNTER_ERRORS);
     transport->short_sends_counter = aeron_system_counter_addr(context->system_counters, AERON_SYSTEM_COUNTER_SHORT_SENDS);
@@ -732,6 +736,82 @@ static int aeron_udp_channel_transport_sendv(
     size_t iov_length,
     int64_t *bytes_sent)
 {
+#if defined(__linux__) && defined(UDP_SEGMENT)
+    size_t count = iov_length < AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND ?
+        iov_length : AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND;
+    if (count > 1 && 0 == transport->timestamp_flags && !transport->is_gso_disabled &&
+        iov[0].iov_len > 0 && iov[0].iov_len <= UINT16_MAX)
+    {
+        size_t segment_length = iov[0].iov_len;
+        size_t total_length = 0;
+        bool eligible = true;
+        for (size_t i = 0; i < count; i++)
+        {
+            if ((i + 1 < count && iov[i].iov_len != segment_length) ||
+                (i + 1 == count && (iov[i].iov_len == 0 || iov[i].iov_len > segment_length)) ||
+                iov[i].iov_len > 65507 - total_length)
+            {
+                eligible = false;
+                break;
+            }
+            total_length += iov[i].iov_len;
+        }
+        if (eligible)
+        {
+            union
+            {
+                struct cmsghdr alignment;
+                unsigned char bytes[CMSG_SPACE(sizeof(uint16_t))];
+            } control = {.bytes = {0}};
+            struct msghdr header = {0};
+            header.msg_name = address;
+            header.msg_namelen = NULL == address ? 0 : AERON_ADDR_LEN(address);
+            header.msg_iov = iov;
+            header.msg_iovlen = count;
+            header.msg_control = control.bytes;
+            header.msg_controllen = sizeof(control.bytes);
+            struct cmsghdr *cmsg = CMSG_FIRSTHDR(&header);
+            cmsg->cmsg_level = IPPROTO_UDP;
+            cmsg->cmsg_type = UDP_SEGMENT;
+            cmsg->cmsg_len = CMSG_LEN(sizeof(uint16_t));
+            uint16_t segment_size = (uint16_t)segment_length;
+            memcpy(CMSG_DATA(cmsg), &segment_size, sizeof(segment_size));
+            ssize_t result = sendmsg(transport->fd, &header, 0);
+            if (result >= 0)
+            {
+                *bytes_sent += result;
+                return (int)count;
+            }
+            if (ECONNREFUSED == errno || EINTR == errno)
+            {
+                return 0;
+            }
+            if (EINVAL == errno || ENOPROTOOPT == errno || EOPNOTSUPP == errno || EIO == errno)
+            {
+                transport->is_gso_disabled = true;
+            }
+            else if (EMSGSIZE != errno && EAGAIN != errno && EWOULDBLOCK != errno && ENOBUFS != errno)
+            {
+                int err = errno;
+                struct sockaddr_storage *err_addr = NULL != address ? address : transport->connected_address;
+                if (NULL != err_addr)
+                {
+                    char addr[AERON_NETUTIL_FORMATTED_MAX_LENGTH];
+                    aeron_format_source_identity(addr, sizeof(addr), err_addr);
+                    AERON_SET_ERR(err, "failed UDP_SEGMENT sendmsg: address=%s (protocol_family=%i)",
+                        addr, err_addr->ss_family);
+                }
+                else
+                {
+                    AERON_SET_ERR(err, "failed UDP_SEGMENT sendmsg: fd=%d", transport->fd);
+                }
+                return -1;
+            }
+            /* Unsupported segmentation retries the original datagram path. */
+        }
+    }
+#endif
+
     struct mmsghdr msg[AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND];
     size_t msg_i;
 

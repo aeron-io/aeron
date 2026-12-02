@@ -58,6 +58,8 @@ typedef struct aeron_udp_channel_transport_stct
     volatile int64_t *errors_counter;
     volatile int64_t *short_sends_counter;
     uint32_t timestamp_flags;
+    /* Set once the kernel rejects UDP_SEGMENT on this socket, so later batches go straight to sendmmsg */
+    bool is_gso_disabled;
 }
 aeron_udp_channel_transport_t;
 
