@@ -939,4 +939,51 @@ TEST_P(UdpChannelTransportGsoTest, shouldDisableSegmentationForIoError)
     checkCapabilityErrorDisablesSegmentation(EIO);
 }
 
+/* The send endpoint stamps channel send timestamps into the frames before the transport sends them */
+
+TEST_P(UdpChannelTransportGsoTest, shouldSegmentWithChannelSendTimestamps)
+{
+    m_transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_SND_TIMESTAMP;
+    auto iov = datagrams({ 256, 256, 256, 128 });
+
+    ASSERT_EQ(4, send(iov));
+    EXPECT_EQ(INITIAL_BYTES_SENT + 3 * 256 + 128, m_bytes_sent);
+    EXPECT_EQ(1, gso_calls);
+    EXPECT_EQ(256, gso_segment_size);
+    EXPECT_EQ(0, sendmmsg_calls);
+    receiveAll(iov);
+}
+
+TEST_P(UdpChannelTransportGsoTest, shouldSegmentConnectedWithChannelSendTimestamps)
+{
+    m_transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_SND_TIMESTAMP;
+    ASSERT_NO_FATAL_FAILURE(connectSender(true));
+    auto iov = datagrams({ 256, 256, 256, 128 });
+
+    ASSERT_EQ(4, send(iov.data(), iov.size(), nullptr));
+    EXPECT_EQ(INITIAL_BYTES_SENT + 3 * 256 + 128, m_bytes_sent);
+    EXPECT_EQ(1, gso_calls);
+    EXPECT_EQ(0, sendmmsg_calls);
+    receiveAll(iov);
+}
+
+TEST_P(UdpChannelTransportGsoTest, shouldNotSegmentMediaAndChannelSendTimestamps)
+{
+    m_transport.timestamp_flags =
+        AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP | AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_SND_TIMESTAMP;
+    auto iov = uniformDatagrams(4, 256);
+
+    ASSERT_EQ(4, send(iov));
+    EXPECT_EQ(INITIAL_BYTES_SENT + 4 * 256, m_bytes_sent);
+    EXPECT_EQ(0, gso_calls);
+    EXPECT_EQ(1, sendmmsg_calls);
+    receiveAll(iov);
+}
+
+TEST_P(UdpChannelTransportGsoTest, shouldDisableSegmentationWithChannelSendTimestamps)
+{
+    m_transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_SND_TIMESTAMP;
+    checkCapabilityErrorDisablesSegmentation(EOPNOTSUPP);
+}
+
 INSTANTIATE_TEST_SUITE_P(IPv4AndIPv6, UdpChannelTransportGsoTest, testing::Values(AF_INET, AF_INET6));

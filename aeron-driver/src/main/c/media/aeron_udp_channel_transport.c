@@ -739,7 +739,8 @@ static int aeron_udp_channel_transport_sendv(
 #if defined(__linux__) && defined(UDP_SEGMENT)
     size_t count = iov_length < AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND ?
         iov_length : AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND;
-    if (count > 1 && 0 == transport->timestamp_flags && !transport->is_gso_disabled &&
+    /* Channel send timestamps are already written into the frames by the endpoint. */
+    if (count > 1 && 0 == (transport->timestamp_flags & ~AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_SND_TIMESTAMP) && !transport->is_gso_disabled &&
         iov[0].iov_len > 0 && iov[0].iov_len <= UINT16_MAX)
     {
         size_t segment_length = iov[0].iov_len;
