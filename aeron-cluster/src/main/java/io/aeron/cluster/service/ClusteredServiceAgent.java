@@ -195,6 +195,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         sessionMessageHeaderEncoder.wrapAndApplyHeader(headerBuffer, 0, new MessageHeaderEncoder());
     }
 
+    @Override
     public void onStart()
     {
         closeHandlerRegistrationId = aeron.addCloseHandler(this::abort);
@@ -207,10 +208,9 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         isServiceActive = true;
     }
 
+    @Override
     public void onClose()
     {
-        aeron.removeCloseHandler(closeHandlerRegistrationId);
-
         if (isAbort)
         {
             ctx.abortLatch().countDown();
@@ -241,10 +241,13 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
             }
         }
 
+        aeron.removeCloseHandler(closeHandlerRegistrationId);
+
         markFile.signalTerminated();
         ctx.close();
     }
 
+    @Override
     public int doWork()
     {
         int workCount = 0;
@@ -281,46 +284,55 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return workCount;
     }
 
+    @Override
     public String roleName()
     {
         return ctx.serviceName();
     }
 
+    @Override
     public Cluster.Role role()
     {
         return role;
     }
 
+    @Override
     public int memberId()
     {
         return memberId;
     }
 
+    @Override
     public Aeron aeron()
     {
         return aeron;
     }
 
+    @Override
     public ClusteredServiceContainer.Context context()
     {
         return ctx;
     }
 
+    @Override
     public ClientSession getClientSession(final long clusterSessionId)
     {
         return sessionByIdMap.get(clusterSessionId);
     }
 
+    @Override
     public Collection<ClientSession> clientSessions()
     {
         return unmodifiableClientSessions;
     }
 
+    @Override
     public void forEachClientSession(final Consumer<? super ClientSession> action)
     {
         sessions.forEach(action);
     }
 
+    @Override
     public boolean closeClientSession(final long clusterSessionId)
     {
         checkForValidInvocation();
@@ -351,21 +363,25 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return false;
     }
 
+    @Override
     public TimeUnit timeUnit()
     {
         return timeUnit;
     }
 
+    @Override
     public long time()
     {
         return clusterTime;
     }
 
+    @Override
     public long logPosition()
     {
         return logPosition;
     }
 
+    @Override
     public boolean scheduleTimer(final long correlationId, final long deadline)
     {
         checkForValidInvocation();
@@ -373,6 +389,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return consensusModuleProxy.scheduleTimer(correlationId, deadline);
     }
 
+    @Override
     public boolean cancelTimer(final long correlationId)
     {
         checkForValidInvocation();
@@ -380,6 +397,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return consensusModuleProxy.cancelTimer(correlationId);
     }
 
+    @Override
     public long offer(final DirectBuffer buffer, final int offset, final int length)
     {
         checkForValidInvocation();
@@ -388,6 +406,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return consensusModuleProxy.offer(headerBuffer, 0, SESSION_HEADER_LENGTH, buffer, offset, length);
     }
 
+    @Override
     public long offer(final DirectBufferVector[] vectors)
     {
         checkForValidInvocation();
@@ -397,6 +416,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return consensusModuleProxy.offer(vectors);
     }
 
+    @Override
     public long tryClaim(final int length, final BufferClaim bufferClaim)
     {
         checkForValidInvocation();
@@ -405,22 +425,26 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         return consensusModuleProxy.tryClaim(length + SESSION_HEADER_LENGTH, bufferClaim, headerBuffer);
     }
 
+    @Override
     public IdleStrategy idleStrategy()
     {
         return this;
     }
 
+    @Override
     public void reset()
     {
         idleStrategy.reset();
     }
 
+    @Override
     public void idle()
     {
         idleStrategy.idle();
         doIdleWork();
     }
 
+    @Override
     public void idle(final int workCount)
     {
         idleStrategy.idle(workCount);
@@ -570,6 +594,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
 
     void onServiceAction(
         final long leadershipTermId,
+        final long termBaseLogPosition,
         final long logPosition,
         final long timestamp,
         final ClusterAction action,
@@ -577,7 +602,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
     {
         this.logPosition = logPosition;
         clusterTime = timestamp;
-        executeAction(action, logPosition, leadershipTermId, flags);
+        executeAction(action, leadershipTermId, termBaseLogPosition, logPosition, flags);
     }
 
     void onNewLeadershipTermEvent(
@@ -986,7 +1011,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         timeUnit = snapshotLoader.timeUnit();
     }
 
-    private long onTakeSnapshot(final long logPosition, final long leadershipTermId)
+    private long onTakeSnapshot(final long leadershipTermId, final long termBaseLogPosition, final long logPosition)
     {
         try (AeronArchive archive = AeronArchive.connect(ctx.archiveContext().clone());
             ExclusivePublication publication = aeron.addExclusivePublication(
@@ -998,7 +1023,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
             final int counterId = awaitRecordingCounter(publication.sessionId(), counters, archive);
             final long recordingId = RecordingPos.getRecordingId(counters, counterId);
 
-            snapshotState(publication, logPosition, leadershipTermId);
+            snapshotState(publication, leadershipTermId, termBaseLogPosition, logPosition);
             checkForClockTick(nanoClock.nanoTime());
             archive.checkForErrorResponse();
 
@@ -1040,25 +1065,31 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
     }
 
     private void snapshotState(
-        final ExclusivePublication publication, final long logPosition, final long leadershipTermId)
+        final ExclusivePublication publication,
+        final long leadershipTermId,
+        final long termBaseLogPosition,
+        final long logPosition)
     {
         final ServiceSnapshotTaker snapshotTaker = new ServiceSnapshotTaker(
             publication, idleStrategy, aeronAgentInvoker);
 
-        snapshotTaker.markBegin(SNAPSHOT_TYPE_ID, logPosition, leadershipTermId, 0, timeUnit, ctx.appVersion());
+        snapshotTaker.markBegin(
+            SNAPSHOT_TYPE_ID, leadershipTermId, termBaseLogPosition, logPosition, 0, timeUnit, ctx.appVersion());
 
-        for (int i = 0, size = sessions.size(); i < size; i++)
+        for (final ContainerClientSession session : sessions)
         {
-            snapshotTaker.snapshotSession(sessions.get(i));
+            snapshotTaker.snapshotSession(session);
         }
 
-        snapshotTaker.markEnd(SNAPSHOT_TYPE_ID, logPosition, leadershipTermId, 0, timeUnit, ctx.appVersion());
+        snapshotTaker.markEnd(
+            SNAPSHOT_TYPE_ID, leadershipTermId, termBaseLogPosition, logPosition, 0, timeUnit, ctx.appVersion());
     }
 
     private void executeAction(
         final ClusterAction action,
-        final long logPosition,
         final long leadershipTermId,
+        final long termBaseLogPosition,
+        final long logPosition,
         final int flags)
     {
         if (ClusterAction.SNAPSHOT == action && shouldSnapshot(flags))
@@ -1068,7 +1099,7 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
             snapshotDurationTracker.onSnapshotBegin(nanoClock.nanoTime());
             try
             {
-                recordingId = onTakeSnapshot(logPosition, leadershipTermId);
+                recordingId = onTakeSnapshot(leadershipTermId, termBaseLogPosition, logPosition);
             }
             catch (final Exception ex)
             {
@@ -1114,6 +1145,11 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
 
     private boolean checkForClockTick(final long nowNs)
     {
+        if (null != aeronAgentInvoker)
+        {
+            aeronAgentInvoker.invoke();
+        }
+
         if (isAbort || aeron.isClosed())
         {
             isAbort = true;
@@ -1123,16 +1159,6 @@ final class ClusteredServiceAgent extends ClusteredServiceAgentRhsPadding implem
         if (nowNs - lastSlowTickNs > ONE_MILLISECOND_NS)
         {
             lastSlowTickNs = nowNs;
-
-            if (null != aeronAgentInvoker)
-            {
-                aeronAgentInvoker.invoke();
-                if (isAbort || aeron.isClosed())
-                {
-                    isAbort = true;
-                    throw new AgentTerminationException("unexpected Aeron close");
-                }
-            }
 
             if (null != commitPosition && commitPosition.isClosed())
             {

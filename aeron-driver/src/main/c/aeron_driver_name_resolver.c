@@ -14,12 +14,12 @@
  * limitations under the License.
  */
 
-#include "util/aeron_platform.h"
-
 #if defined(__linux__)
 #define _BSD_SOURCE
 #define _GNU_SOURCE
 #endif
+
+#include "util/aeron_platform.h"
 
 #include <string.h>
 #include <inttypes.h>
@@ -88,8 +88,6 @@ typedef struct aeron_driver_name_resolver_stct
         aeron_position_t *array;
     }
     bootstrap_neighbor_counters;
-
-    // aeron_bit_set_t *bootstrap_neighbor_connected;
 
     aeron_udp_channel_transport_bindings_t *transport_bindings;
     size_t mtu_length;

@@ -22,8 +22,7 @@ endif ()
 if (MSVC AND "${CMAKE_SYSTEM_NAME}" MATCHES "Windows")
     set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
     set(BUILD_SHARED_LIBS ON)
-    set(AERON_LIB_WINSOCK_LIBS wsock32 ws2_32 Iphlpapi Psapi)
-    set(WSAPOLL_PROTOTYPE_EXISTS True)
+    set(AERON_LIB_WINSOCK_LIBS ws2_32 Iphlpapi Psapi)
 endif ()
 
 if (NOT MSVC)
@@ -41,10 +40,6 @@ else()
     # Because dlsym() is used to load strategies.
     set(AERON_STATIC_LIB_LINK_OPTS "-rdynamic")
 endif()
-
-if (WSAPOLL_PROTOTYPE_EXISTS)
-    add_definitions(-DHAVE_WSAPOLL)
-endif ()
 
 check_include_file("bsd/stdlib.h" BSDSTDLIB_H_EXISTS)
 find_library(LIBBSD_EXISTS NAMES bsd libbsd)
@@ -241,11 +236,13 @@ add_library(aeron SHARED ${SOURCE} ${HEADERS}
     aeron_client_error.h
     aeron_archive_client_error.h)
 add_library(aeron::aeron ALIAS aeron)
+add_dependencies(aeron aeron_version_gitsha)
 target_include_directories(aeron
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>" "$<INSTALL_INTERFACE:include/aeron>")
 
 add_library(aeron_static STATIC ${SOURCE} ${HEADERS})
 add_library(aeron::aeron_static ALIAS aeron_static)
+add_dependencies(aeron_static aeron_version_gitsha)
 target_include_directories(aeron_static
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>" "$<INSTALL_INTERFACE:include/aeron>")
 

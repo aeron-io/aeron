@@ -46,6 +46,7 @@ import org.agrona.concurrent.NanoClock;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.util.Properties;
 
 import static io.aeron.AeronCounters.PERSISTENT_SUBSCRIPTION_JOIN_DIFFERENCE_TYPE_ID;
 import static io.aeron.AeronCounters.PERSISTENT_SUBSCRIPTION_LIVE_JOINED_COUNT_TYPE_ID;
@@ -1557,6 +1558,7 @@ public final class PersistentSubscription implements AutoCloseable
         int termBufferLength;
         int streamId;
 
+        @Override
         public void onRecordingDescriptor(
             final long controlSessionId,
             final long correlationId,
@@ -1587,6 +1589,7 @@ public final class PersistentSubscription implements AutoCloseable
             }
         }
 
+        @Override
         public String toString()
         {
             return "ListRecordingRequest{" +
@@ -1641,12 +1644,36 @@ public final class PersistentSubscription implements AutoCloseable
         private Counter joinDifferenceCounter = null;
         private Counter liveLeftCounter = null;
         private Counter liveJoinedCounter = null;
+        private final Properties properties;
 
         /**
-         * Construct a Context using default values.
+         * Construct a Context using default values, which creates its Aeron client, if one is not supplied,
+         * from the system properties.
          */
         public Context()
         {
+            this(System.getProperties());
+        }
+
+        /**
+         * Construct a Context using default values, which creates its Aeron client, if one is not supplied,
+         * from the supplied properties.
+         *
+         * @param properties to configure the Aeron client from.
+         */
+        public Context(final Properties properties)
+        {
+            this.properties = properties;
+        }
+
+        /**
+         * The properties the Aeron client is configured from if one is not supplied.
+         *
+         * @return the properties the Aeron client is configured from.
+         */
+        public Properties properties()
+        {
+            return properties;
         }
 
         /**
@@ -1654,6 +1681,7 @@ public final class PersistentSubscription implements AutoCloseable
          *
          * @return a shallow copy of the object.
          */
+        @Override
         public Context clone()
         {
             try
@@ -1745,7 +1773,7 @@ public final class PersistentSubscription implements AutoCloseable
 
             if (null == aeron)
             {
-                final Aeron.Context aeronCtx = new Aeron.Context()
+                final Aeron.Context aeronCtx = new Aeron.Context(properties)
                     .clientName("PersistentSubscription")
                     .subscriberErrorHandler(RethrowingErrorHandler.INSTANCE)
                     .useConductorAgentInvoker(true);
@@ -2200,16 +2228,19 @@ public final class PersistentSubscription implements AutoCloseable
 
     private static final class NoOpPersistentSubscriptionListener implements PersistentSubscriptionListener
     {
+        @Override
         public void onLiveJoined()
         {
 
         }
 
+        @Override
         public void onLiveLeft()
         {
 
         }
 
+        @Override
         public void onError(final Exception e)
         {
 
@@ -2315,10 +2346,12 @@ public final class PersistentSubscription implements AutoCloseable
 
     private final class ArchiveListener implements AsyncAeronArchiveListener
     {
+        @Override
         public void onConnected()
         {
         }
 
+        @Override
         public void onDisconnected()
         {
             if (State.AWAIT_ARCHIVE_CONNECTION == state ||
@@ -2343,6 +2376,7 @@ public final class PersistentSubscription implements AutoCloseable
             state(State.AWAIT_ARCHIVE_CONNECTION);
         }
 
+        @Override
         public void onControlResponse(
             final long correlationId,
             final long relevantId,
@@ -2367,6 +2401,7 @@ public final class PersistentSubscription implements AutoCloseable
             }
         }
 
+        @Override
         public void onError(final Exception error)
         {
             if (asyncAeronArchive.isClosed())
@@ -2380,6 +2415,7 @@ public final class PersistentSubscription implements AutoCloseable
             }
         }
 
+        @Override
         public void onRecordingDescriptor(
             final long controlSessionId,
             final long correlationId,

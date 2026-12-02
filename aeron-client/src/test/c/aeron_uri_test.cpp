@@ -132,6 +132,143 @@ TEST_F(UriTest, shouldRejectWithInvalidParams)
     EXPECT_EQ(AERON_URI_PARSE("aeron:udp?add|ress=224.10.9.8", &m_uri), -1);
 }
 
+TEST_F(UriTest, shouldRejectKeyWithoutValue)
+{
+    const char *uris[] =
+        {
+            "aeron:ipc?sparse",
+            "aeron:ipc?sparse|mtu=1408",
+            "aeron:ipc?mtu=1408|sparse",
+            "aeron:udp?endpoint=localhost:4652|reliable",
+            "aeron:udp?endpoint=localhost:4652|alias=a|tether"
+        };
+
+    for (const char *uri : uris)
+    {
+        EXPECT_EQ(AERON_URI_PARSE(uri, &m_uri), -1) << uri;
+        EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("invalid end of key")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(UriTest, shouldParseWithTrailingParamSeparator)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:4652|", &m_uri), 0);
+    EXPECT_EQ(std::string(m_uri.params.udp.endpoint), "localhost:4652");
+    EXPECT_EQ(m_uri.params.udp.additional_params.length, 0u);
+}
+
+TEST_F(UriTest, shouldRejectEmptyParamValue)
+{
+    const char *uris[] =
+        {
+            "aeron:ipc?tags=|alias=x",
+            "aeron:ipc?tags=",
+            "aeron:ipc?alias=",
+            "aeron:udp?endpoint=localhost:4652|tags=",
+            "aeron:udp?endpoint=",
+            "aeron:udp?endpoint=localhost:4652|alias="
+        };
+
+    for (const char *uri : uris)
+    {
+        EXPECT_EQ(AERON_URI_PARSE(uri, &m_uri), -1) << uri;
+        EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("empty value not allowed")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(UriTest, shouldUseTheLastValueOfARepeatedUdpParam)
+{
+    ASSERT_EQ(AERON_URI_PARSE(
+        "aeron:udp?endpoint=localhost:1|session-id=1|mtu=1408|session-id=2|endpoint=localhost:2|mtu=4096", &m_uri), 0)
+        << aeron_errmsg();
+
+    EXPECT_STREQ(m_uri.params.udp.endpoint, "localhost:2");
+    EXPECT_EQ(m_uri.params.udp.additional_params.length, 2u);
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.udp.additional_params, AERON_URI_SESSION_ID_KEY), "2");
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.udp.additional_params, AERON_URI_MTU_LENGTH_KEY), "4096");
+}
+
+TEST_F(UriTest, shouldUseTheLastValueOfARepeatedIpcParam)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?alias=a|term-length=65536|alias=b|term-length=131072", &m_uri), 0)
+        << aeron_errmsg();
+
+    EXPECT_EQ(m_uri.params.ipc.additional_params.length, 2u);
+    EXPECT_STREQ(aeron_uri_find_param_value(&m_uri.params.ipc.additional_params, AERON_URI_ALIAS_KEY), "b");
+    EXPECT_STREQ(
+        aeron_uri_find_param_value(&m_uri.params.ipc.additional_params, AERON_URI_TERM_LENGTH_KEY), "131072");
+}
+
+TEST_F(UriTest, shouldParseIntParamsAsDecimal)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?session-id=010|gtag=+42|response-correlation-id=-7", &m_uri), 0);
+
+    int32_t session_id = 0;
+    EXPECT_EQ(1, aeron_uri_get_int32(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, &session_id));
+    EXPECT_EQ(10, session_id);
+
+    int64_t value = 0;
+    EXPECT_EQ(1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_GTAG_KEY, 0, &value));
+    EXPECT_EQ(42, value);
+    EXPECT_EQ(
+        1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_RESPONSE_CORRELATION_ID_KEY, 0, &value));
+    EXPECT_EQ(-7, value);
+}
+
+TEST_F(UriTest, shouldRejectIntParamsThatAreNotDecimal)
+{
+    const char *values[] = { "0x10", " 10", "10x", "+", "-", "--1", "1e3" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:ipc?session-id=") + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        int32_t value32 = 0;
+        int64_t value64 = 0;
+        EXPECT_EQ(-1, aeron_uri_get_int32(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, &value32))
+            << value;
+        EXPECT_EQ(-1, aeron_uri_get_int64(&m_uri.params.ipc.additional_params, AERON_URI_SESSION_ID_KEY, 0, &value64))
+            << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(UriTest, shouldParseBoolParamsFromTrueAndFalse)
+{
+    ASSERT_EQ(AERON_URI_PARSE("aeron:ipc?sparse=true|eos=false|ats=true", &m_uri), 0);
+
+    bool value = false;
+    EXPECT_EQ(1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_SPARSE_TERM_KEY, &value));
+    EXPECT_TRUE(value);
+    EXPECT_EQ(1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_EOS_KEY, &value));
+    EXPECT_FALSE(value);
+
+    aeron_uri_ats_status_t ats_status = AERON_URI_ATS_STATUS_DEFAULT;
+    EXPECT_EQ(1, aeron_uri_get_ats(&m_uri.params.ipc.additional_params, &ats_status));
+    EXPECT_EQ(AERON_URI_ATS_STATUS_ENABLED, ats_status);
+}
+
+TEST_F(UriTest, shouldRejectBoolParamsThatAreNotExactlyTrueOrFalse)
+{
+    const char *values[] = { "true1", "trueish", "true ", "falsey", "false0", "TRUE", "False", "yes", "1" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:ipc?sparse=") + value + "|ats=" + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        bool parsed = false;
+        EXPECT_EQ(-1, aeron_uri_get_bool(&m_uri.params.ipc.additional_params, AERON_URI_SPARSE_TERM_KEY, &parsed))
+            << value;
+        aeron_uri_ats_status_t ats_status = AERON_URI_ATS_STATUS_DEFAULT;
+        EXPECT_EQ(-1, aeron_uri_get_ats(&m_uri.params.ipc.additional_params, &ats_status)) << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
 TEST_F(UriTest, shouldParseKnownUriTransportWithoutParamsIpcNoSeparator)
 {
     EXPECT_EQ(AERON_URI_PARSE("aeron:ipc", &m_uri), 0);
@@ -178,6 +315,22 @@ TEST_F(UriTest, shouldParseWithMultipleParams)
     EXPECT_EQ(m_uri.params.udp.additional_params.length, 1u);
     EXPECT_EQ(std::string(m_uri.params.udp.additional_params.array[0].key), "port");
     EXPECT_EQ(std::string(m_uri.params.udp.additional_params.array[0].value), "4567");
+}
+
+TEST_F(UriTest, shouldFindParamValueByExactKeyOnly)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?term-length-typo=65536|mtu=8k", &m_uri), 0);
+    ASSERT_EQ(m_uri.type, AERON_URI_IPC);
+    aeron_uri_params_t *params = &m_uri.params.ipc.additional_params;
+
+    EXPECT_EQ(nullptr, aeron_uri_find_param_value(params, AERON_URI_TERM_LENGTH_KEY));
+    EXPECT_STREQ("65536", aeron_uri_find_param_value(params, "term-length-typo"));
+    EXPECT_STREQ("8k", aeron_uri_find_param_value(params, AERON_URI_MTU_LENGTH_KEY));
+    aeron_uri_close(&m_uri);
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?term-length-typo=65536|term-length=131072", &m_uri), 0);
+    EXPECT_STREQ(
+        "131072", aeron_uri_find_param_value(&m_uri.params.ipc.additional_params, AERON_URI_TERM_LENGTH_KEY));
 }
 
 TEST_F(UriTest, shouldRejectsUriIfLengthExceedsMaxUriLength)
@@ -740,4 +893,16 @@ TEST_F(UriStringBuilderTest, allParameters)
 
     aeron_uri_close(&original_uri);
     aeron_uri_close(&builder_uri);
+}
+
+TEST_F(UriTest, shouldParseTagsAsDecimal)
+{
+    EXPECT_EQ(INT64_C(1001), aeron_uri_parse_tag("1001"));
+    EXPECT_EQ(INT64_C(10), aeron_uri_parse_tag("010"));
+
+    const char *invalid[] = { "1001abc", " 1001", "0x10", "1e3", "", "-" };
+    for (const char *tag : invalid)
+    {
+        EXPECT_EQ(AERON_URI_INVALID_TAG, aeron_uri_parse_tag(tag)) << "'" << tag << "'";
+    }
 }

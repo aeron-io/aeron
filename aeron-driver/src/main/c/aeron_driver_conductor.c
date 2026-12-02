@@ -14,19 +14,18 @@
  * limitations under the License.
  */
 
-#include "util/aeron_platform.h"
-
 #if defined(__linux__)
 #define _BSD_SOURCE
 #define _GNU_SOURCE
 #endif
+
+#include "util/aeron_platform.h"
 
 #include <stdio.h>
 #include <inttypes.h>
 #if !defined(AERON_COMPILER_MSVC)
 #include <unistd.h>
 #endif
-
 
 #include "util/aeron_math.h"
 #include "util/aeron_arrayutil.h"
@@ -3160,8 +3159,25 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
         case AERON_COMMAND_ADD_COUNTER:
         {
             aeron_counter_command_t *command = (aeron_counter_command_t *)message;
+            const size_t min_command_length = sizeof(aeron_counter_command_t) + 2 * sizeof(int32_t);
 
-            if (length < sizeof(aeron_counter_command_t))
+            if (length < min_command_length)
+            {
+                goto malformed_command;
+            }
+
+            int32_t key_length;
+            size_t aligned_key_length;
+            memcpy(&key_length, (uint8_t *)message + sizeof(aeron_counter_command_t), sizeof(int32_t));
+            if (key_length < 0 ||
+                length < min_command_length + (aligned_key_length = AERON_ALIGN(key_length, sizeof(int32_t))))
+            {
+                goto malformed_command;
+            }
+
+            int32_t label_length;
+            memcpy(&label_length, (uint8_t *)message + sizeof(aeron_counter_command_t) + sizeof(int32_t) + aligned_key_length, sizeof(int32_t));
+            if (label_length < 0 || length < min_command_length + aligned_key_length + (size_t)label_length)
             {
                 goto malformed_command;
             }
@@ -3209,6 +3225,11 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
                 goto malformed_command;
             }
 
+            if (command->token_length < 0 || length < sizeof(aeron_terminate_driver_command_t) + command->token_length)
+            {
+                goto malformed_command;
+            }
+
             result = aeron_driver_conductor_on_terminate_driver(conductor, command);
 
             break;
@@ -3217,8 +3238,25 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
         case AERON_COMMAND_ADD_STATIC_COUNTER:
         {
             aeron_static_counter_command_t *command = (aeron_static_counter_command_t *)message;
+            const size_t min_command_length = sizeof(aeron_static_counter_command_t) + 2 * sizeof(int32_t);
 
-            if (length < sizeof(aeron_static_counter_command_t))
+            if (length < min_command_length)
+            {
+                goto malformed_command;
+            }
+
+            int32_t key_length;
+            size_t aligned_key_length;
+            memcpy(&key_length, (uint8_t *)message + sizeof(aeron_static_counter_command_t), sizeof(int32_t));
+            if (key_length < 0 ||
+                length < min_command_length + (aligned_key_length = AERON_ALIGN(key_length, sizeof(int32_t))))
+            {
+                goto malformed_command;
+            }
+
+            int32_t label_length;
+            memcpy(&label_length, (uint8_t *)message + sizeof(aeron_static_counter_command_t) + sizeof(int32_t) + aligned_key_length, sizeof(int32_t));
+            if (label_length < 0 || length < min_command_length + aligned_key_length + (size_t)label_length)
             {
                 goto malformed_command;
             }
@@ -3235,6 +3273,11 @@ aeron_rb_read_action_t aeron_driver_conductor_on_command(
             correlation_id = command->correlated.correlation_id;
 
             if (length < sizeof(aeron_reject_image_command_t))
+            {
+                goto malformed_command;
+            }
+
+            if (command->reason_length < 0 || command->reason_length > AERON_ERROR_MAX_TEXT_LENGTH)
             {
                 goto malformed_command;
             }
@@ -4037,7 +4080,8 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_ipc_pu
             return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
         }
 
-        if (aeron_diver_uri_publication_params(&aeron_uri_params, &command->params, conductor, command->is_exclusive) < 0)
+        if (aeron_diver_uri_publication_params(&aeron_uri_params, &command->params, conductor, command->is_exclusive) < 0 ||
+            aeron_publication_params_validate_stream_id(&aeron_uri_params, command->original_command.stream_id) < 0)
         {
             AERON_APPEND_ERR("%s", "failed to parse IPC publication params");
             aeron_uri_close(&aeron_uri_params);
@@ -4200,9 +4244,11 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
     aeron_driver_conductor_t *conductor, aeron_driver_client_command_add_network_publication_t *async_command)
 {
     aeron_udp_channel_t *udp_channel = async_command->base.async_parse.channel;
+    aeron_publication_command_t *command = async_command->base.original_command;
     bool is_exclusive = async_command->is_exclusive;
 
     if (aeron_diver_uri_publication_params(&udp_channel->uri, &async_command->channel_params, conductor, is_exclusive) < 0 ||
+        aeron_publication_params_validate_stream_id(&udp_channel->uri, command->stream_id) < 0 ||
         aeron_driver_conductor_validate_experimental_features(
             conductor->context->enable_experimental_features, udp_channel) < 0 ||
         aeron_driver_conductor_validate_endpoint_for_publication(udp_channel) < 0 ||
@@ -5118,7 +5164,7 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
     udp_channel = NULL;
     async_command->async_parse.channel = NULL;
 
-    if (AERON_RECEIVE_CHANNEL_ENDPOINT_STATUS_CLOSING == endpoint->conductor_fields.status)
+    if (AERON_RECEIVE_CHANNEL_ENDPOINT_STATUS_ACTIVE != endpoint->conductor_fields.status)
     {
         AERON_SET_ERR(
             -AERON_ERROR_CODE_RESOURCE_TEMPORARILY_UNAVAILABLE,
@@ -5606,7 +5652,7 @@ int aeron_driver_conductor_on_remove_send_destination(
     aeron_driver_conductor_schedule_client_command(conductor, (aeron_driver_conductor_client_command_t *)async_client_command);
 
     async_client_command->async_resolve.uri_param_name = AERON_UDP_CHANNEL_ENDPOINT_KEY;
-    async_client_command->async_resolve.is_re_resolution = true;
+    async_client_command->async_resolve.is_re_resolution = false;
     COPY_ENDPOINT_NAME(async_client_command->async_resolve.endpoint_name, uri_params.params.udp.endpoint);
 
     async_client_command->base.execute = aeron_driver_conductor_execute_remove_send_destination;
@@ -5893,7 +5939,7 @@ int aeron_driver_conductor_on_add_receive_spy_destination(
 
     aeron_driver_conductor_schedule_client_command(conductor, (aeron_driver_conductor_client_command_t *)async_client_command);
 
-    async_client_command->async_parse.is_destination = true; // FIXME: Check Java side!!!!
+    async_client_command->async_parse.is_destination = true;
 
     async_client_command->base.correlated =
         &((aeron_destination_command_t *)async_client_command->original_command)->correlated;
@@ -6562,8 +6608,6 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_create_pub
 
     if (AERON_RECEIVE_CHANNEL_ENDPOINT_STATUS_ACTIVE != endpoint->conductor_fields.status)
     {
-        aeron_driver_receiver_proxy_on_remove_init_in_progress(
-            conductor->context->receiver_proxy, endpoint, command->session_id, command->stream_id);
         return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_DONE;
     }
 
@@ -6661,8 +6705,6 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_create_pub
 
     if (AERON_RECEIVE_CHANNEL_ENDPOINT_STATUS_ACTIVE != endpoint->conductor_fields.status)
     {
-        aeron_driver_receiver_proxy_on_remove_init_in_progress(
-            conductor->context->receiver_proxy, endpoint, command->session_id, command->stream_id);
         return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_DONE;
     }
 
@@ -6904,8 +6946,11 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_create_pub
     return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_RUNNING;
 
 error:
-    aeron_driver_receiver_proxy_on_remove_init_in_progress(
-        conductor->context->receiver_proxy, endpoint, command->session_id, command->stream_id);
+    if (AERON_RECEIVE_CHANNEL_ENDPOINT_STATUS_ACTIVE == endpoint->conductor_fields.status)
+    {
+        aeron_driver_receiver_proxy_on_remove_init_in_progress(
+            conductor->context->receiver_proxy, endpoint, command->session_id, command->stream_id);
+    }
     return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
 }
 
@@ -6952,6 +6997,20 @@ void aeron_driver_conductor_free_aeron_async_re_resolve_cmd(
     aeron_free(async_cmd);
 }
 
+static void aeron_driver_conductor_log_address_resolution_failure(
+    aeron_driver_conductor_t *conductor, aeron_driver_command_re_resolve_t *async_cmd)
+{
+    char buf[512];
+    snprintf(
+        buf,
+        sizeof(buf),
+        "WARN - could not re-resolve: %s=%s",
+        async_cmd->async_resolve.uri_param_name,
+        async_cmd->async_resolve.endpoint_name);
+
+    aeron_driver_conductor_log_explicit_error(conductor, -AERON_ERROR_CODE_UNKNOWN_HOST, buf);
+}
+
 aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_re_resolve_endpoint(
     aeron_driver_conductor_t *conductor, aeron_driver_conductor_driver_command_t *cmd)
 {
@@ -6966,9 +7025,8 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_re_resolve
 
     if (AERON_DRIVER_NATIVE_RESOURCE_AGENT_COMMAND_STATE_FAILED == state)
     {
-        aeron_driver_conductor_set_error_from_result(&async_cmd->resolution_result);
-        AERON_APPEND_ERR("%s", "");
-        return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
+        aeron_driver_conductor_log_address_resolution_failure(conductor, async_cmd);
+        return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_DONE;
     }
 
     aeron_send_channel_endpoint_t *endpoint = async_cmd->endpoint;
@@ -7040,9 +7098,8 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_re_resolve
 
     if (AERON_DRIVER_NATIVE_RESOURCE_AGENT_COMMAND_STATE_FAILED == state)
     {
-        aeron_driver_conductor_set_error_from_result(&async_cmd->resolution_result);
-        AERON_APPEND_ERR("%s", "");
-        return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
+        aeron_driver_conductor_log_address_resolution_failure(conductor, async_cmd);
+        return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_DONE;
     }
 
     aeron_receive_channel_endpoint_t *endpoint = async_cmd->endpoint;
@@ -7279,6 +7336,9 @@ extern aeron_network_publication_t *aeron_driver_conductor_find_network_publicat
     aeron_driver_conductor_t *conductor, int64_t id);
 
 extern aeron_network_publication_t *aeron_driver_conductor_find_network_publication_by_tag(
+    aeron_driver_conductor_t *conductor, int64_t tag_id);
+
+extern aeron_ipc_publication_t *aeron_driver_conductor_find_ipc_publication_by_tag(
     aeron_driver_conductor_t *conductor, int64_t tag_id);
 
 extern void aeron_driver_init_subscription_channel(size_t uri_length, const char *uri, aeron_subscription_link_t *link);

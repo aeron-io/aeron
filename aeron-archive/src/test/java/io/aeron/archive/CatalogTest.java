@@ -39,6 +39,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.util.stream.Stream;
@@ -109,6 +110,56 @@ class CatalogTest
     void after()
     {
         IoUtil.delete(archiveDir, false);
+    }
+
+    @Test
+    void shouldCloseAndRemainReadableWhenTheClosingThreadIsInterrupted()
+    {
+        final Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer);
+        try
+        {
+            Thread.currentThread().interrupt();
+
+            assertDoesNotThrow(catalog::close);
+            assertTrue(Thread.currentThread().isInterrupted());
+        }
+        finally
+        {
+            Thread.interrupted();
+            catalog.close();
+        }
+
+        try (Catalog reopened = new Catalog(archiveDir, clock))
+        {
+            assertEquals(3, reopened.entryCount());
+            assertTrue(reopened.wrapDescriptor(recordingThreeId, new UnsafeBuffer()));
+        }
+    }
+
+    @Test
+    void shouldCloseAfterAnInterruptClosedTheChannelDuringAnEarlierWrite()
+    {
+        final Catalog catalog = new Catalog(archiveDir, null, 1, CAPACITY, clock, null, segmentFileBuffer);
+        try
+        {
+            Thread.currentThread().interrupt();
+            assertThrows(
+                ClosedByInterruptException.class, () -> catalog.recordingStopped(recordingTwoId, 4096, 42));
+            Thread.interrupted();
+
+            assertDoesNotThrow(catalog::close);
+            assertFalse(Thread.currentThread().isInterrupted());
+        }
+        finally
+        {
+            Thread.interrupted();
+            catalog.close();
+        }
+
+        try (Catalog reopened = new Catalog(archiveDir, clock))
+        {
+            assertEquals(4096, reopened.stopPosition(recordingTwoId));
+        }
     }
 
     @Test
@@ -493,6 +544,191 @@ class CatalogTest
                     assertEquals(PAGE_SIZE + 128, descriptorDecoder.stopPosition());
                 }));
         }
+    }
+
+    @Test
+    void shouldVerifyLastFragmentWhenZeroLengthFrameIsReadIntoNextBuffer() throws Exception
+    {
+        final long newRecordingId = newRecording();
+        final File segmentFile = new File(archiveDir, segmentFileName(newRecordingId, 0));
+        try (FileChannel log = FileChannel.open(segmentFile.toPath(), READ, WRITE, CREATE))
+        {
+            final ByteBuffer bb = allocate(HEADER_LENGTH);
+            final DataHeaderFlyweight flyweight = new DataHeaderFlyweight(bb);
+            flyweight.frameLength(PAGE_SIZE - 128);
+            log.write(bb);
+
+            bb.clear();
+            flyweight.frameLength(256);
+            flyweight.sessionId(1025596259);
+            log.write(bb, PAGE_SIZE - 128);
+
+            bb.clear();
+            bb.put(0, (byte)0).limit(1).position(0);
+            log.write(bb, SEGMENT_LENGTH - 1);
+        }
+
+        currentTimeMs = 42L;
+        // Final fragment ends at the buffer limit, forcing the zero-length frame into the next read.
+        final UnsafeBuffer recoveryBuffer = new UnsafeBuffer(ByteBuffer.allocateDirect(PAGE_SIZE + 128));
+
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, crc32(), recoveryBuffer))
+        {
+            assertTrue(catalog.forEntry(
+                newRecordingId,
+                (recordingDescriptorOffset, headerEncoder, headerDecoder, descriptorEncoder, descriptorDecoder) ->
+                {
+                    assertEquals(42L, descriptorDecoder.stopTimestamp());
+                    assertEquals(PAGE_SIZE + 128, descriptorDecoder.stopPosition());
+                }));
+        }
+    }
+
+    @Test
+    void shouldNotComputeChecksumWhenFragmentExceedsRecoveryBuffer() throws Exception
+    {
+        final long newRecordingId = newRecording();
+        final File segmentFile = new File(archiveDir, segmentFileName(newRecordingId, 0));
+        try (FileChannel log = FileChannel.open(segmentFile.toPath(), READ, WRITE, CREATE))
+        {
+            final ByteBuffer bb = allocate(HEADER_LENGTH);
+            final DataHeaderFlyweight flyweight = new DataHeaderFlyweight(bb);
+            flyweight.frameLength(PAGE_SIZE * 2);
+            log.write(bb);
+
+            bb.clear();
+            bb.put(0, (byte)0).limit(1).position(0);
+            log.write(bb, SEGMENT_LENGTH - 1);
+        }
+
+        final Checksum checksum = (address, offset, length) ->
+        {
+            throw new AssertionError("checksum must not read outside recovery buffer");
+        };
+        final UnsafeBuffer recoveryBuffer = new UnsafeBuffer(ByteBuffer.allocateDirect(PAGE_SIZE));
+
+        final ArchiveException exception = assertThrows(
+            ArchiveException.class,
+            () ->
+            {
+                final Catalog catalog =
+                    new Catalog(archiveDir, null, 0, CAPACITY, clock, checksum, recoveryBuffer);
+                catalog.close();
+            });
+
+        assertThat(exception.getMessage(), containsString(segmentFile.getAbsolutePath()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 2 * PAGE_SIZE, FILE_IO_MAX_LENGTH_DEFAULT })
+    void shouldDetectTornLastFragmentWhenRecoveryReadStartsInsideAPage(final int recoveryBufferLength)
+        throws Exception
+    {
+        final int termLength = 64 * 1024;
+        final long recordingId = newRecording(0L, termLength);
+        final File segmentFile = new File(archiveDir, segmentFileName(recordingId, 0));
+        try (FileChannel log = FileChannel.open(segmentFile.toPath(), READ, WRITE, CREATE))
+        {
+            // With an 8 KiB recovery buffer the frame at 8160 crosses the end of the first read, so the second
+            // read starts at 9184, 992 bytes into a page.
+            writeFrameHeader(log, 0, 8160);
+            writeFrameHeader(log, 8160, 1024);
+            writeFrameHeader(log, 9184, 3072);
+            // The last fragment, torn: its header written, nothing past the page boundary at 12288.
+            writeFrameHeader(log, 12256, 64);
+            setSegmentLength(log, termLength);
+        }
+
+        final UnsafeBuffer recoveryBuffer = new UnsafeBuffer(ByteBuffer.allocateDirect(recoveryBufferLength));
+        final ArchiveException exception = assertThrows(
+            ArchiveException.class,
+            () ->
+            {
+                final Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, recoveryBuffer);
+                catalog.close();
+            });
+
+        assertThat(exception.getMessage(), containsString(segmentFile.getAbsolutePath()));
+    }
+
+    @Test
+    void shouldRecoverRecordingWithNoFrameAfterPageAlignedStart() throws Exception
+    {
+        // A recording started on a page boundary inside its first segment, the process gone before any frame was
+        // written: there is no fragment to verify, and the recording stops where it started.
+        final int termLength = 64 * 1024;
+        final long recordingId = newRecording(PAGE_SIZE, termLength);
+        final File segmentFile = new File(archiveDir, segmentFileName(recordingId, 0));
+        try (FileChannel log = FileChannel.open(segmentFile.toPath(), READ, WRITE, CREATE))
+        {
+            setSegmentLength(log, termLength);
+        }
+
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            assertEquals(PAGE_SIZE, catalog.stopPosition(recordingId));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void shouldDetectTornLastFragmentWhenRecordingStartsInsideAPage(final boolean withChecksum) throws Exception
+    {
+        final Checksum checksum = withChecksum ? crc32() : null;
+        final int termLength = 64 * 1024;
+        final long recordingId = newRecording(992L, termLength);
+        final File segmentFile = new File(archiveDir, segmentFileName(recordingId, 0));
+        try (FileChannel log = FileChannel.open(segmentFile.toPath(), READ, WRITE, CREATE))
+        {
+            writeFrameHeader(log, 992, 3072);
+            // The last fragment, torn: its header written, nothing past the page boundary at 4096.
+            writeFrameHeader(log, 4064, 64);
+            setSegmentLength(log, termLength);
+        }
+
+        final ArchiveException exception = assertThrows(
+            ArchiveException.class,
+            () ->
+            {
+                // No buffer given: the catalog recovers with a direct one of the default length, as checksums need.
+                final Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, checksum, null);
+                catalog.close();
+            });
+
+        assertThat(exception.getMessage(), containsString(segmentFile.getAbsolutePath()));
+    }
+
+    private long newRecording(final long startPosition, final int termLength)
+    {
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            return catalog.addNewRecording(
+                startPosition,
+                0L,
+                0,
+                termLength,
+                termLength,
+                MTU_LENGTH,
+                6,
+                1,
+                "channelG",
+                "channelG?tag=f",
+                "sourceA");
+        }
+    }
+
+    private static void writeFrameHeader(final FileChannel log, final int offset, final int frameLength)
+        throws IOException
+    {
+        final ByteBuffer bb = allocate(HEADER_LENGTH);
+        new DataHeaderFlyweight(bb).frameLength(frameLength);
+        log.write(bb, offset);
+    }
+
+    private static void setSegmentLength(final FileChannel log, final int segmentLength) throws IOException
+    {
+        final ByteBuffer bb = allocate(1);
+        log.write(bb, segmentLength - 1);
     }
 
     private long newRecording()
@@ -1378,6 +1614,7 @@ class CatalogTest
             Arguments.of(PAGE_SIZE - 1, 1, false),
             Arguments.of(PAGE_SIZE * 7 + 32, 256, false),
             Arguments.of(PAGE_SIZE * 3 + 111, PAGE_SIZE - 111, false),
+            Arguments.of(PAGE_SIZE, 0, false),
             Arguments.of(0, PAGE_SIZE + 1, true),
             Arguments.of(PAGE_SIZE - 1, 2, true),
             Arguments.of(PAGE_SIZE * 4 + 11, PAGE_SIZE - 10, true));

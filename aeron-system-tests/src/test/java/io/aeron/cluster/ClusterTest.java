@@ -20,6 +20,7 @@ import io.aeron.AeronCounters;
 import io.aeron.ChannelUri;
 import io.aeron.Counter;
 import io.aeron.ExclusivePublication;
+import io.aeron.FragmentAssembler;
 import io.aeron.Image;
 import io.aeron.Publication;
 import io.aeron.RethrowingErrorHandler;
@@ -41,6 +42,8 @@ import io.aeron.cluster.codecs.CloseReason;
 import io.aeron.cluster.codecs.MessageHeaderDecoder;
 import io.aeron.cluster.codecs.MessageHeaderEncoder;
 import io.aeron.cluster.codecs.SessionMessageHeaderDecoder;
+import io.aeron.cluster.codecs.SnapshotMark;
+import io.aeron.cluster.codecs.SnapshotMarkerDecoder;
 import io.aeron.cluster.service.ClientSession;
 import io.aeron.cluster.service.Cluster;
 import io.aeron.cluster.service.ClusterCounters;
@@ -99,6 +102,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -107,6 +111,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.function.IntFunction;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
@@ -152,6 +157,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.lessThanOrEqualTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -196,6 +202,36 @@ class ClusterTest
         assertEquals(FOLLOWER, follower.role());
         assertEquals(1 /* new counter */, follower.consensusModule().context().electionCounter().get());
         assertEquals(1, leader.consensusModule().context().electionCounter().get());
+    }
+
+    @Test
+    @InterruptAfter(30)
+    void shouldRejoinAfterRestartWithVoteInHigherTermThanLeader() throws IOException
+    {
+        cluster = aCluster().withStaticNodes(3).start();
+        systemTestWatcher.cluster(cluster);
+
+        final TestNode leader = cluster.awaitLeader();
+        TestNode follower = cluster.followers().get(0);
+        awaitElectionClosed(follower);
+
+        final File clusterDir = follower.consensusModule().context().clusterDir();
+        cluster.stopNode(follower);
+
+        // Simulate that the follower voted in a later term whose election never completed.
+        try (NodeStateFile nodeStateFile = new NodeStateFile(clusterDir, false, 0))
+        {
+            nodeStateFile.proposeMaxCandidateTermId(
+                nodeStateFile.candidateTerm().candidateTermId() + 1, 0, System.currentTimeMillis());
+        }
+
+        final long leaderElectionCount = leader.electionCount();
+        follower = cluster.startStaticNode(follower.index(), false);
+
+        // The leader steps down outside of an election when it sees the follower's newer term.
+        Tests.await(() -> leader.electionCount() > leaderElectionCount);
+        awaitElectionClosed(follower);
+        cluster.awaitLeader();
     }
 
     @Test
@@ -806,7 +842,6 @@ class ClusterTest
         cluster.awaitServiceMessageCount(followerA, messageCount);
         cluster.awaitServiceMessageCount(followerB, messageCount);
     }
-
 
 
     @Test
@@ -2377,6 +2412,7 @@ class ClusterTest
                     new TestNode.TestService().index(i),
                     new TestNode.TestService()
                     {
+                        @Override
                         public void onSessionMessage(
                             final ClientSession session,
                             final long timestamp,
@@ -2440,6 +2476,7 @@ class ClusterTest
             {
                 private int messageOffset;
 
+                @Override
                 public void onSessionMessage(
                     final ClientSession session,
                     final long timestamp,
@@ -2686,6 +2723,7 @@ class ClusterTest
                 .serviceName("test1")
                 .clusteredService(new TestNode.TestService()
                 {
+                    @Override
                     public void onNewLeadershipTermEvent(
                         final long leadershipTermId,
                         final long logPosition,
@@ -2723,6 +2761,7 @@ class ClusterTest
                 .serviceName("test2")
                 .clusteredService(new TestNode.TestService()
                 {
+                    @Override
                     public void onNewLeadershipTermEvent(
                         final long leadershipTermId,
                         final long logPosition,
@@ -3092,6 +3131,7 @@ class ClusterTest
         final MutableInteger onNewLeader = new MutableInteger(NULL_VALUE);
         final EgressListener egressListener = new EgressListener()
         {
+            @Override
             public void onMessage(
                 final long clusterSessionId,
                 final long timestamp,
@@ -3102,6 +3142,7 @@ class ClusterTest
             {
             }
 
+            @Override
             public void onNewLeader(
                 final long clusterSessionId,
                 final long leadershipTermId,
@@ -3286,6 +3327,7 @@ class ClusterTest
     {
         class ThrowingExtension extends TestNode.TestConsensusModuleExtension
         {
+            @Override
             public void onTakeSnapshot(final ExclusivePublication snapshotPublication)
             {
                 throw new RuntimeException("some snapshot error");
@@ -3324,6 +3366,7 @@ class ClusterTest
     {
         class ThrowingExtension extends TestNode.TestConsensusModuleExtension
         {
+            @Override
             public void onTakeSnapshot(final ExclusivePublication snapshotPublication)
             {
                 throw new RuntimeException("some other error");
@@ -3347,7 +3390,6 @@ class ClusterTest
 
         cluster.terminationsExpected(true);
         cluster.shutdownCluster(leader);
-        cluster.awaitNodeTerminations();
 
         for (int i = 0; i < cluster.memberCount(); i++)
         {
@@ -3366,6 +3408,7 @@ class ClusterTest
     {
         class ThrowingExtension extends TestNode.TestConsensusModuleExtension
         {
+            @Override
             public void onTakeSnapshot(final ExclusivePublication snapshotPublication)
             {
                 throw terminalException;
@@ -3389,7 +3432,6 @@ class ClusterTest
 
         cluster.terminationsExpected(true);
         cluster.takeSnapshot(leader);
-        cluster.awaitNodeTerminations();
 
         for (int i = 0; i < cluster.memberCount(); i++)
         {
@@ -3426,8 +3468,6 @@ class ClusterTest
         final List<TestNode> followers = cluster.followers();
         TestNode fastFollower = followers.get(0);
         final TestNode slowFollower = followers.get(1);
-        final ClusterMember[] clusterMembers =
-            ClusterMember.parse(leader.consensusModule().context().clusterMembers());
 
         cluster.connectClient();
 
@@ -3563,7 +3603,7 @@ class ClusterTest
     void shouldTerminateNodeWithInvalidSnapshotAndRecoveryAfterInvalidation()
     {
         cluster = aCluster()
-            .withServiceSupplier((i) -> new TestNode.TestService[] { new ExceptionOnLoadService().index(i) })
+            .withServiceSupplier((i) -> new TestNode.TestService[]{ new ExceptionOnLoadService().index(i) })
             .start();
         systemTestWatcher.cluster(cluster);
         systemTestWatcher.ignoreErrorsMatching(
@@ -3682,8 +3722,179 @@ class ClusterTest
         cluster.backupQueryContainsSnapshot(leader, snapshots.get(0).logPosition(), snapshots.get(2));
     }
 
+    @SuppressWarnings("MethodLength")
+    @Test
+    @InterruptAfter(10)
+    void shouldCaptureTermBaseLogPositionInSnapshotMarker()
+    {
+        cluster = aCluster().withStaticNodes(3).start();
+        systemTestWatcher.cluster(cluster);
+
+        final TestNode leader = cluster.awaitLeader();
+        cluster.connectClient();
+        cluster.sendAndAwaitMessages(10);
+        cluster.takeSnapshot(leader);
+        cluster.awaitSnapshotCount(1);
+        final RecordingLog.Entry firstCMSnapshot = leader.consensusModule().context().recordingLog()
+            .getLatestSnapshot(ConsensusModule.Configuration.SERVICE_ID);
+        assertNotNull(firstCMSnapshot);
+        assertEquals(0, firstCMSnapshot.termBaseLogPosition);
+        assertEquals(leader.commitPosition(), firstCMSnapshot.logPosition);
+
+        leader.gracefulClose();
+        final TestNode newLeader = cluster.awaitLeader(leader.index());
+        leader.close();
+        awaitElectionClosed(cluster.startStaticNode(leader.index(), false));
+
+        cluster.connectClient();
+        cluster.sendAndAwaitMessages(10, 20);
+        cluster.takeSnapshot(newLeader);
+        cluster.awaitSnapshotCount(newLeader, 2);
+
+        final RecordingLog.Entry latestCMSnapshot = newLeader.consensusModule().context().recordingLog()
+            .getLatestSnapshot(ConsensusModule.Configuration.SERVICE_ID);
+        assertNotNull(latestCMSnapshot);
+        assertThat(latestCMSnapshot.leadershipTermId, greaterThan(firstCMSnapshot.leadershipTermId));
+        assertThat(latestCMSnapshot.termBaseLogPosition, greaterThanOrEqualTo(firstCMSnapshot.logPosition));
+        assertEquals(newLeader.commitPosition(), latestCMSnapshot.logPosition);
+
+        final MessageHeaderDecoder messageHeaderDecoder = new MessageHeaderDecoder();
+        final SnapshotMarkerDecoder snapshotMarkerDecoder = new SnapshotMarkerDecoder();
+
+        readConsensusModuleSnapshot(newLeader, new ConsensusModuleSnapshotListener()
+        {
+            @Override
+            public void onLoadBeginSnapshot(
+                final int appVersion,
+                final TimeUnit timeUnit,
+                final DirectBuffer buffer,
+                final int offset,
+                final int length)
+            {
+                messageHeaderDecoder.wrap(buffer, offset);
+                snapshotMarkerDecoder.wrapAndApplyHeader(buffer, offset, messageHeaderDecoder);
+
+                assertEquals(latestCMSnapshot.leadershipTermId, snapshotMarkerDecoder.leadershipTermId());
+                assertEquals(latestCMSnapshot.termBaseLogPosition, snapshotMarkerDecoder.termBaseLogPosition());
+                assertEquals(latestCMSnapshot.logPosition, snapshotMarkerDecoder.logPosition());
+            }
+
+            @Override
+            public void onLoadConsensusModuleState(
+                final long nextSessionId,
+                final long nextServiceSessionId,
+                final long logServiceSessionId,
+                final int pendingMessageCapacity,
+                final DirectBuffer buffer,
+                final int offset,
+                final int length)
+            {
+            }
+
+            @Override
+            public void onLoadPendingMessage(
+                final long clusterSessionId, final DirectBuffer buffer, final int offset, final int length)
+            {
+            }
+
+            @Override
+            public void onLoadClusterSession(
+                final long clusterSessionId,
+                final long correlationId,
+                final long openedLogPosition,
+                final long timeOfLastActivity,
+                final CloseReason closeReason,
+                final int responseStreamId,
+                final String responseChannel,
+                final DirectBuffer buffer,
+                final int offset,
+                final int length)
+            {
+            }
+
+            @Override
+            public void onLoadTimer(
+                final long correlationId,
+                final long deadline,
+                final DirectBuffer buffer,
+                final int offset,
+                final int length)
+            {
+            }
+
+            @Override
+            public void onLoadPendingMessageTracker(
+                final long nextServiceSessionId,
+                final long logServiceSessionId,
+                final int pendingMessageCapacity,
+                final int serviceId,
+                final DirectBuffer buffer,
+                final int offset,
+                final int length)
+            {
+            }
+
+            @Override
+            public void onLoadEndSnapshot(final DirectBuffer buffer, final int offset, final int length)
+            {
+                messageHeaderDecoder.wrap(buffer, offset);
+                snapshotMarkerDecoder.wrapAndApplyHeader(buffer, offset, messageHeaderDecoder);
+
+                assertEquals(latestCMSnapshot.leadershipTermId, snapshotMarkerDecoder.leadershipTermId());
+                assertEquals(latestCMSnapshot.termBaseLogPosition, snapshotMarkerDecoder.termBaseLogPosition());
+                assertEquals(latestCMSnapshot.logPosition, snapshotMarkerDecoder.logPosition());
+            }
+        });
+
+        readSnapshot(newLeader, 0, (image, aeronArchive) ->
+        {
+            final MutableBoolean done = new MutableBoolean(false);
+            final FragmentAssembler fragmentHandler = new FragmentAssembler((buffer, offset, length, header) ->
+            {
+                messageHeaderDecoder.wrap(buffer, offset);
+
+                if (SnapshotMarkerDecoder.TEMPLATE_ID == messageHeaderDecoder.templateId())
+                {
+                    snapshotMarkerDecoder.wrapAndApplyHeader(buffer, offset, messageHeaderDecoder);
+
+                    switch (snapshotMarkerDecoder.mark())
+                    {
+                        case BEGIN:
+                        case END:
+                            assertEquals(latestCMSnapshot.leadershipTermId, snapshotMarkerDecoder.leadershipTermId());
+                            assertEquals(
+                                latestCMSnapshot.termBaseLogPosition, snapshotMarkerDecoder.termBaseLogPosition());
+                            assertEquals(latestCMSnapshot.logPosition, snapshotMarkerDecoder.logPosition());
+
+                            if (SnapshotMark.END == snapshotMarkerDecoder.mark())
+                            {
+                                done.set(true);
+                            }
+                            break;
+                        default:
+                            fail("unknown snapshot section: " + snapshotMarkerDecoder.mark());
+                    }
+                }
+            });
+
+            while (!done.get())
+            {
+                if (0 == image.poll(fragmentHandler, 10))
+                {
+                    if (image.isClosed())
+                    {
+                        throw new ClusterException("snapshot ended unexpectedly: " + image);
+                    }
+                    aeronArchive.checkForErrorResponse();
+                    Thread.yield();
+                }
+            }
+        });
+    }
+
     private static final class ExceptionOnLoadService extends TestNode.TestService
     {
+        @Override
         public void onStart(final Cluster cluster, final Image snapshotImage)
         {
             if (null != snapshotImage)
@@ -3714,12 +3925,46 @@ class ClusterTest
 
     static long readSnapshot(final TestNode node)
     {
+        final MyConsensusModuleSnapshotListener listener = new MyConsensusModuleSnapshotListener();
+        readConsensusModuleSnapshot(node, listener);
+        return listener.nextSessionId;
+    }
+
+    private static void readConsensusModuleSnapshot(
+        final TestNode node, final ConsensusModuleSnapshotListener snapshotListener)
+    {
+        readSnapshot(node, ConsensusModule.Configuration.SERVICE_ID, ((image, aeronArchive) ->
+        {
+            final ConsensusModuleSnapshotAdapter adapter = new ConsensusModuleSnapshotAdapter(image, snapshotListener);
+
+            while (true)
+            {
+                final int fragments = adapter.poll();
+                if (adapter.isDone())
+                {
+                    break;
+                }
+                if (0 == fragments)
+                {
+                    if (image.isClosed())
+                    {
+                        throw new ClusterException("snapshot ended unexpectedly: " + image);
+                    }
+                    aeronArchive.checkForErrorResponse();
+                    Thread.yield();
+                }
+            }
+        }));
+    }
+
+    private static void readSnapshot(
+        final TestNode node, final int serviceId, final BiConsumer<Image, AeronArchive> snapshotReader)
+    {
         final long recordingId;
         try (RecordingLog recordingLog = new RecordingLog(node.consensusModule().context().clusterDir(),
             false))
         {
-            final RecordingLog.Entry snapshot = recordingLog.getLatestSnapshot(
-                ConsensusModule.Configuration.SERVICE_ID);
+            final RecordingLog.Entry snapshot = recordingLog.getLatestSnapshot(serviceId);
             assertNotNull(snapshot);
             recordingId = snapshot.recordingId;
         }
@@ -3736,29 +3981,7 @@ class ClusterTest
         {
             Tests.awaitConnected(subscription);
             final Image image = subscription.imageAtIndex(0);
-
-            final MyConsensusModuleSnapshotListener listener = new MyConsensusModuleSnapshotListener();
-            final ConsensusModuleSnapshotAdapter adapter = new ConsensusModuleSnapshotAdapter(image, listener);
-
-            while (true)
-            {
-                final int fragments = adapter.poll();
-                if (adapter.isDone())
-                {
-                    break;
-                }
-                if (0 == fragments)
-                {
-                    if (image.isClosed())
-                    {
-                        throw new ClusterException("snapshot ended unexpectedly: " + image);
-                    }
-                    archive.checkForErrorResponse();
-                    Thread.yield();
-                }
-            }
-
-            return listener.nextSessionId;
+            snapshotReader.accept(image, archive);
         }
     }
 
@@ -3877,6 +4100,7 @@ class ClusterTest
         cluster.egressListener(
             new EgressListener()
             {
+                @Override
                 public void onMessage(
                     final long clusterSessionId,
                     final long timestamp,
@@ -3887,6 +4111,7 @@ class ClusterTest
                 {
                 }
 
+                @Override
                 public void onAdminResponse(
                     final long clusterSessionId,
                     final long correlationId,
@@ -3924,6 +4149,7 @@ class ClusterTest
         cluster.controlledEgressListener(
             new ControlledEgressListener()
             {
+                @Override
                 public ControlledFragmentHandler.Action onMessage(
                     final long clusterSessionId,
                     final long timestamp,
@@ -3935,6 +4161,7 @@ class ClusterTest
                     return ControlledFragmentHandler.Action.ABORT;
                 }
 
+                @Override
                 public void onAdminResponse(
                     final long clusterSessionId,
                     final long correlationId,

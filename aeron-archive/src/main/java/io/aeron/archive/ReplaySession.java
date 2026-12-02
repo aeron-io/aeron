@@ -15,6 +15,7 @@
  */
 package io.aeron.archive;
 
+import io.aeron.ChannelUri;
 import io.aeron.Counter;
 import io.aeron.ExclusivePublication;
 import io.aeron.Publication;
@@ -37,6 +38,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
 import java.util.EnumSet;
 
+import static io.aeron.CommonContext.EOS_PARAM_NAME;
 import static io.aeron.archive.Archive.segmentFileName;
 import static io.aeron.logbuffer.FrameDescriptor.FRAME_ALIGNMENT;
 import static io.aeron.logbuffer.FrameDescriptor.frameLength;
@@ -212,7 +214,7 @@ class ReplaySession implements Session, AutoCloseable
 
         if (isAborted)
         {
-            revokePublication = true;
+            revokePublication = !"false".equals(ChannelUri.parse(publication.channel()).get(EOS_PARAM_NAME));
             state(State.INACTIVE, "replay aborted");
         }
 

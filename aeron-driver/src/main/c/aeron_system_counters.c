@@ -14,12 +14,18 @@
  * limitations under the License.
  */
 
+#if defined(__linux__)
+#define _BSD_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <string.h>
 #include <errno.h>
 #include <inttypes.h>
 #include "util/aeron_error.h"
 #include "aeron_system_counters.h"
 #include "aeron_alloc.h"
+#include "aeron_version_gitsha.h"
 
 static aeron_system_counter_t system_counters[] =
     {

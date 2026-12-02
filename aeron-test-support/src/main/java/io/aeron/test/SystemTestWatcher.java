@@ -77,17 +77,14 @@ public class SystemTestWatcher implements
     public static final Pattern PARAMETERISED_TEST_INDEX_PATTERN = Pattern.compile("\\[([0-9]+)].*");
     private static final String CLUSTER_TERMINATION_EXCEPTION = ClusterTerminationException.class.getName();
     private static final String UNKNOWN_HOST_EXCEPTION = UnknownHostException.class.getName();
-    private static final String ATS_GCM_DECRYPT_ERROR =
-        "ats_gcm_decrypt final_ex: error:00000000:lib(0):func(0):reason(0)";
-    private static final String ATS_GCM_DECRYPT_ERROR_OTHER =
-        "ats_gcm_decrypt final_ex: error:00000000:lib(0)::reason(0)";
     public static final Predicate<String> UNKNOWN_HOST_FILTER =
         (s) -> s.contains(UNKNOWN_HOST_EXCEPTION) || s.contains("unknown host");
     public static final Predicate<String> WARNING_FILTER = (s) -> s.contains("WARN");
     public static final Predicate<String> CLUSTER_TERMINATION_FILTER =
         (s) -> s.contains(CLUSTER_TERMINATION_EXCEPTION);
     public static final Predicate<String> ATS_GCM_DECRYPT_ERROR_FILTER =
-        (s) -> s.contains(ATS_GCM_DECRYPT_ERROR) || s.contains(ATS_GCM_DECRYPT_ERROR_OTHER);
+        (s) -> s.contains("final_ex: error:00000000:lib(0)::reason(0)") ||
+            s.contains("final_ex: error:1C800064:Provider routines::bad decrypt");
     public static final Predicate<String> TEST_CLUSTER_DEFAULT_LOG_FILTER =
         WARNING_FILTER.negate()
         .and(CLUSTER_TERMINATION_FILTER.negate())
@@ -139,6 +136,7 @@ public class SystemTestWatcher implements
         return dataCollector;
     }
 
+    @Override
     public void outputFiles(final String aeronDirectoryName, final File stdoutFile, final File stderrFile)
     {
         mediaDriverTestUtil.outputFiles(aeronDirectoryName, stdoutFile, stderrFile);
@@ -146,11 +144,13 @@ public class SystemTestWatcher implements
         dataCollector.add(stderrFile);
     }
 
+    @Override
     public void exitCode(final String aeronDirectoryName, final int exitValue, final String exitMessage)
     {
         mediaDriverTestUtil.exitCode(aeronDirectoryName, exitValue, exitMessage);
     }
 
+    @Override
     public void environmentVariables(final String aeronDirectoryName, final Map<String, String> environment)
     {
         mediaDriverTestUtil.environmentVariables(aeronDirectoryName, environment);
@@ -172,12 +172,14 @@ public class SystemTestWatcher implements
         this.logFilter = (s) -> true;
     }
 
+    @Override
     public void beforeEach(final ExtensionContext context)
     {
         Thread.interrupted(); // clean the interrupted flag so that it does not affect the next test
         startTimeNs = System.nanoTime();
     }
 
+    @Override
     @SuppressWarnings("MethodLength")
     public void afterTestExecution(final ExtensionContext context)
     {
@@ -292,6 +294,7 @@ public class SystemTestWatcher implements
         }
     }
 
+    @Override
     public void afterEach(final ExtensionContext context)
     {
         deleteAllLocations();
@@ -373,19 +376,7 @@ public class SystemTestWatcher implements
 
     private static void appendError(final StringBuilder errors, final Path path, final String encodedException)
     {
-        final String errorMessage;
-        final int lineFeedIndex = encodedException.indexOf('\n');
-        if (lineFeedIndex > 0)
-        {
-            final int endOfMessageIndex =
-                '\r' != encodedException.charAt(lineFeedIndex - 1) ? lineFeedIndex : lineFeedIndex - 1;
-            errorMessage = encodedException.substring(0, endOfMessageIndex);
-        }
-        else
-        {
-            errorMessage = encodedException;
-        }
-        errors.append(path).append(": ").append(errorMessage).append('\n');
+        errors.append(path).append(": ").append(encodedException).append('\n');
     }
 
     private static ClusterMarkFile openClusterMarkFile(final Path path)
@@ -578,16 +569,19 @@ public class SystemTestWatcher implements
 
     private static final class ArchiveMarkFileDissector implements MarkFileDissector
     {
+        @Override
         public String filename()
         {
             return ArchiveMarkFile.FILENAME;
         }
 
+        @Override
         public boolean isRelevantFile(final File file)
         {
             return ArchiveMarkFile.FILENAME.equals(file.getName());
         }
 
+        @Override
         public Throwable printErrors(final List<Path> paths, final ErrorConsumer errorConsumer)
         {
             Throwable error = null;
@@ -613,6 +607,7 @@ public class SystemTestWatcher implements
             return error;
         }
 
+        @Override
         public void filterErrors(
             final List<Path> paths,
             final MutableInteger count,
@@ -635,6 +630,7 @@ public class SystemTestWatcher implements
 
     private abstract static class ClusterMarkFileDissector implements MarkFileDissector
     {
+        @Override
         public Throwable printErrors(final List<Path> paths, final ErrorConsumer errorConsumer)
         {
             Throwable error = null;
@@ -659,6 +655,7 @@ public class SystemTestWatcher implements
             return error;
         }
 
+        @Override
         public void filterErrors(
             final List<Path> paths,
             final MutableInteger count,
@@ -683,16 +680,19 @@ public class SystemTestWatcher implements
 
     private static final class ConsensusModuleMarkFileDissector extends ClusterMarkFileDissector
     {
+        @Override
         public String filename()
         {
             return ClusterMarkFile.FILENAME;
         }
 
+        @Override
         public boolean isRelevantFile(final File file)
         {
             return ClusterMarkFile.FILENAME.equals(file.getName());
         }
 
+        @Override
         protected String fileDescription()
         {
             return "Consensus Module";
@@ -701,11 +701,13 @@ public class SystemTestWatcher implements
 
     private static final class ClusteredServiceMarkFileDissector extends ClusterMarkFileDissector
     {
+        @Override
         public String filename()
         {
             return ClusterMarkFile.SERVICE_FILENAME_PREFIX + "X" + ClusterMarkFile.FILE_EXTENSION;
         }
 
+        @Override
         public boolean isRelevantFile(final File file)
         {
             final String name = file.getName();
@@ -713,6 +715,7 @@ public class SystemTestWatcher implements
                 name.endsWith(ClusterMarkFile.FILE_EXTENSION);
         }
 
+        @Override
         protected String fileDescription()
         {
             return "Clustered Service";

@@ -64,6 +64,7 @@ public:
         m_ssc.reset(nullptr);
         m_socketRcvbufLength.reset(nullptr);
         m_socketSndbufLength.reset(nullptr);
+        m_socketTos.reset(nullptr);
         m_receiverWindowLength.reset(nullptr);
         m_isSessionIdTagged = false;
         m_mediaReceiveTimestampOffset.reset(nullptr);
@@ -72,8 +73,10 @@ public:
         m_responseCorrelationId.reset(nullptr);
         m_nakDelay.reset(nullptr);
         m_untetheredWindowLimitTimeout.reset(nullptr);
+        m_untetheredLingerTimeout.reset(nullptr);
         m_untetheredRestingTimeout.reset(nullptr);
         m_maxResend.reset(nullptr);
+        m_publicationWindowLength.reset(nullptr);
 
         return *this;
     }
@@ -287,7 +290,7 @@ public:
 
     inline this_t &rejoin(std::nullptr_t nullp)
     {
-        m_reliable.reset(nullptr);
+        m_rejoin.reset(nullptr);
         return *this;
     }
 
@@ -333,6 +336,23 @@ public:
         return *this;
     }
 
+    inline this_t &socketTos(std::int32_t socketTos)
+    {
+        if (socketTos < 0 || socketTos > 255)
+        {
+            throw IllegalArgumentException("socket tos must be between 0 and 255 inclusive: " + std::to_string(socketTos), SOURCEINFO, EINVAL);
+        }
+
+        m_socketTos.reset(new Value(socketTos));
+        return *this;
+    }
+
+    inline this_t &socketTos(std::nullptr_t)
+    {
+        m_socketTos.reset(nullptr);
+        return *this;
+    }
+
     inline this_t &receiverWindowLength(std::uint32_t receiverWindowLength)
     {
         m_receiverWindowLength.reset(new Value(receiverWindowLength));
@@ -358,7 +378,9 @@ public:
 
         m_termLength.reset(new Value(termLength));
         m_initialTermId.reset(new Value(initialTermId));
-        m_termId.reset(new Value((position >> bitsToShift) + initialTermId));
+        // wrap the term id as an int32, as Java's LogBufferDescriptor.computeTermIdFromPosition does
+        const std::uint32_t termCount = static_cast<std::uint32_t>(position >> bitsToShift);
+        m_termId.reset(new Value(static_cast<std::int32_t>(termCount + static_cast<std::uint32_t>(initialTermId))));
         m_termOffset.reset(new Value(position & (termLength - 1)));
 
         return *this;
@@ -400,6 +422,12 @@ public:
         return *this;
     }
 
+    inline this_t &untetheredLingerTimeout(std::int64_t timeout)
+    {
+        m_untetheredLingerTimeout.reset(new Value(timeout));
+        return *this;
+    }
+
     inline this_t &untetheredRestingTimeout(std::int64_t timeout)
     {
         m_untetheredRestingTimeout.reset(new Value(timeout));
@@ -412,8 +440,30 @@ public:
         return *this;
     }
 
+    inline this_t &publicationWindowLength(std::int32_t publicationWindowLength)
+    {
+        if (publicationWindowLength < 0)
+        {
+            throw IllegalArgumentException("publication window length value cannot be negative: " + std::to_string(publicationWindowLength), SOURCEINFO, EINVAL);
+        }
+
+        m_publicationWindowLength.reset(new Value(publicationWindowLength));
+        return *this;
+    }
+
+    inline this_t &publicationWindowLength(std::nullptr_t)
+    {
+        m_publicationWindowLength.reset(nullptr);
+        return *this;
+    }
+
     std::string build()
     {
+        if (!m_media)
+        {
+            throw IllegalStateException("media type is mandatory", SOURCEINFO, EINVAL);
+        }
+
         std::ostringstream sb;
 
         if (m_prefix && !m_prefix->empty())
@@ -497,6 +547,7 @@ public:
 
         append(sb, SOCKET_SNDBUF_PARAM_NAME, m_socketSndbufLength);
         append(sb, SOCKET_RCVBUF_PARAM_NAME, m_socketRcvbufLength);
+        append(sb, SOCKET_TOS_PARAM_NAME, m_socketTos);
         append(sb, RECEIVER_WINDOW_LENGTH_PARAM_NAME, m_receiverWindowLength);
         append(sb, MEDIA_RCV_TIMESTAMP_OFFSET_PARAM_NAME, m_mediaReceiveTimestampOffset);
         append(sb, CHANNEL_RCV_TIMESTAMP_OFFSET_PARAM_NAME, m_channelReceiveTimestampOffset);
@@ -504,8 +555,10 @@ public:
         append(sb, RESPONSE_CORRELATION_ID_PARAM_NAME, m_responseCorrelationId);
         append(sb, NAK_DELAY_PARAM_NAME, m_nakDelay);
         append(sb, UNTETHERED_WINDOW_LIMIT_TIMEOUT_PARAM_NAME, m_untetheredWindowLimitTimeout);
+        append(sb, UNTETHERED_LINGER_TIMEOUT_PARAM_NAME, m_untetheredLingerTimeout);
         append(sb, UNTETHERED_RESTING_TIMEOUT_PARAM_NAME, m_untetheredRestingTimeout);
         append(sb, MAX_RESEND_PARAM_NAME, m_maxResend);
+        append(sb, PUBLICATION_WINDOW_LENGTH_PARAM_NAME, m_publicationWindowLength);
 
         std::string result = sb.str();
         const char lastChar = result.back();
@@ -557,12 +610,15 @@ private:
     std::unique_ptr<Value> m_ssc;
     std::unique_ptr<Value> m_socketSndbufLength;
     std::unique_ptr<Value> m_socketRcvbufLength;
+    std::unique_ptr<Value> m_socketTos;
     std::unique_ptr<Value> m_receiverWindowLength;
     std::unique_ptr<Value> m_responseCorrelationId;
     std::unique_ptr<Value> m_nakDelay;
     std::unique_ptr<Value> m_untetheredWindowLimitTimeout;
+    std::unique_ptr<Value> m_untetheredLingerTimeout;
     std::unique_ptr<Value> m_untetheredRestingTimeout;
     std::unique_ptr<Value> m_maxResend;
+    std::unique_ptr<Value> m_publicationWindowLength;
     std::unique_ptr<std::string> m_mediaReceiveTimestampOffset;
     std::unique_ptr<std::string> m_channelReceiveTimestampOffset;
     std::unique_ptr<std::string> m_channelSendTimestampOffset;

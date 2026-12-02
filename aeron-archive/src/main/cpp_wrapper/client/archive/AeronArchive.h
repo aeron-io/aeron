@@ -252,6 +252,7 @@ public:
 
             if (aeron_archive_async_connect_poll(&aeron_archive, m_async) < 0)
             {
+                m_async = nullptr;
                 ARCHIVE_MAP_ERRNO_TO_SOURCED_EXCEPTION_AND_THROW;
             }
 
@@ -271,6 +272,17 @@ public:
                     m_delegatingInvoker,
                     m_maxErrorMessageLength));
         }
+
+        ~AsyncConnect()
+        {
+            aeron_archive_async_connect_close(m_async);
+            m_async = nullptr;
+        }
+
+        AsyncConnect(const AsyncConnect&) =delete;
+        AsyncConnect& operator=(const AsyncConnect&) =delete;
+        AsyncConnect(AsyncConnect&&) =delete;
+        AsyncConnect& operator=(AsyncConnect&&) =delete;
 
     private:
         explicit AsyncConnect(
@@ -350,6 +362,11 @@ public:
 
         aeron_archive_close(m_aeron_archive_t);
     }
+
+    AeronArchive(const AeronArchive&) =delete;
+    AeronArchive& operator=(const AeronArchive&) =delete;
+    AeronArchive(AeronArchive&&) =delete;
+    AeronArchive& operator=(AeronArchive&&) =delete;
 
     /**
      * Get the Context used to connect this archive client.
@@ -1447,9 +1464,9 @@ private:
 
     static void recording_descriptor_consumer_func(
         aeron_archive_recording_descriptor_t *recording_descriptor,
-        void *clientd)
+        void *clientd) noexcept
     {
-        auto consumer = *reinterpret_cast<recording_descriptor_consumer_t *>(clientd);
+        const auto consumer = *static_cast<recording_descriptor_consumer_t *>(clientd);
 
         RecordingDescriptor descriptor(
             recording_descriptor->control_session_id,
@@ -1474,7 +1491,7 @@ private:
 
     static void recording_subscription_descriptor_consumer_func(
         aeron_archive_recording_subscription_descriptor_t *recording_subscription_descriptor,
-        void *clientd)
+        void *clientd) noexcept
     {
         auto consumer = *reinterpret_cast<recording_subscription_descriptor_consumer_t *>(clientd);
 

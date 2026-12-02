@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+#if defined(__linux__)
+#define _BSD_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <inttypes.h>
 #include "uri/aeron_driver_uri.h"
 #include "util/aeron_arrayutil.h"
@@ -40,6 +45,13 @@ int aeron_uri_get_term_length_param(aeron_uri_params_t *uri_params, aeron_driver
 
         if (aeron_logbuffer_check_term_length(value) < 0)
         {
+            return -1;
+        }
+
+        if (params->is_session_id_tagged && value != params->term_length)
+        {
+            AERON_SET_ERR(
+                EINVAL, "%s=%" PRIu64 " does not match session-id tag value", AERON_URI_TERM_LENGTH_KEY, value);
             return -1;
         }
 
@@ -102,6 +114,13 @@ int aeron_uri_get_mtu_length_param(aeron_uri_params_t *uri_params, aeron_driver_
             return -1;
         }
 
+        if (params->is_session_id_tagged && value != params->mtu_length)
+        {
+            AERON_SET_ERR(
+                EINVAL, "%s=%" PRIu64 " does not match session-id tag value", AERON_URI_MTU_LENGTH_KEY, value);
+            return -1;
+        }
+
         params->mtu_length = value;
         params->has_mtu_length = true;
     }
@@ -160,40 +179,60 @@ int aeron_uri_linger_timeout_param(aeron_uri_params_t *uri_params, aeron_driver_
 }
 
 int aeron_uri_publication_session_id_param(
-    aeron_uri_params_t *uri_params, aeron_driver_conductor_t *conductor, aeron_driver_uri_publication_params_t *params)
+    aeron_uri_params_t *uri_params,
+    aeron_driver_conductor_t *conductor,
+    aeron_driver_uri_publication_params_t *params,
+    bool is_ipc)
 {
     const char *session_id_str = aeron_uri_find_param_value(uri_params, AERON_URI_SESSION_ID_KEY);
     if (NULL != session_id_str)
     {
         if (0 == strncmp("tag:", session_id_str, strlen("tag:")))
         {
-            char *end_ptr;
-            errno = 0;
-
-            long long tag = strtoll(&session_id_str[4], &end_ptr, 0);
-            if (0 != errno || '\0' != *end_ptr)
+            long long tag;
+            if ('+' == session_id_str[4] || aeron_uri_parse_decimal(&session_id_str[4], &tag) < 0)
             {
                 AERON_SET_ERR(
-                    EINVAL,
-                    "could not parse %s=%s as int64_t in URI due to: %s",
-                    AERON_URI_SESSION_ID_KEY, session_id_str, strerror(errno));
+                    EINVAL, "could not parse %s=%s as int64_t in URI", AERON_URI_SESSION_ID_KEY, session_id_str);
                 return -1;
             }
 
-            aeron_network_publication_t *publication = aeron_driver_conductor_find_network_publication_by_tag(
-                conductor, (int64_t)tag);
+            params->is_session_id_tagged = true;
 
-            if (NULL == publication)
+            if (is_ipc)
             {
-                AERON_SET_ERR(
-                    EINVAL, "%s=%s must reference a network publication", AERON_URI_SESSION_ID_KEY, session_id_str);
-                return -1;
-            }
+                aeron_ipc_publication_t *publication = aeron_driver_conductor_find_ipc_publication_by_tag(
+                    conductor, (int64_t)tag);
 
-            params->has_session_id = true;
-            params->session_id = publication->session_id;
-            params->mtu_length = publication->mtu_length;
-            params->term_length = publication->term_buffer_length;
+                if (NULL == publication)
+                {
+                    AERON_SET_ERR(
+                        EINVAL, "%s=%s must reference an IPC publication", AERON_URI_SESSION_ID_KEY, session_id_str);
+                    return -1;
+                }
+
+                params->has_session_id = true;
+                params->session_id = publication->session_id;
+                params->mtu_length = (size_t)publication->log_meta_data->mtu_length;
+                params->term_length = (size_t)publication->log_meta_data->term_length;
+            }
+            else
+            {
+                aeron_network_publication_t *publication = aeron_driver_conductor_find_network_publication_by_tag(
+                    conductor, (int64_t)tag);
+
+                if (NULL == publication)
+                {
+                    AERON_SET_ERR(
+                        EINVAL, "%s=%s must reference a network publication", AERON_URI_SESSION_ID_KEY, session_id_str);
+                    return -1;
+                }
+
+                params->has_session_id = true;
+                params->session_id = publication->session_id;
+                params->mtu_length = publication->mtu_length;
+                params->term_length = publication->term_buffer_length;
+            }
         }
         else
         {
@@ -213,6 +252,44 @@ int aeron_uri_subscription_session_id_param(aeron_uri_params_t *uri_params, aero
     params->has_session_id = 1 == result;
 
     return result < 0 ? -1 : 0;
+}
+
+static int aeron_uri_publication_validate_entity_tag(aeron_driver_conductor_t *conductor, int64_t entity_tag)
+{
+    if (AERON_URI_INVALID_TAG == entity_tag)
+    {
+        AERON_SET_ERR(EINVAL, "%" PRId64 " tag is reserved", entity_tag);
+        return -1;
+    }
+
+    aeron_network_publication_t *network_publication = aeron_driver_conductor_find_network_publication_by_tag(
+        conductor, entity_tag);
+    if (NULL != network_publication)
+    {
+        aeron_udp_channel_t *existing_channel = network_publication->endpoint->conductor_fields.udp_channel;
+        AERON_SET_ERR(
+            EINVAL,
+            "%" PRId64 " entityTag already in use: existingChannel=%.*s",
+            entity_tag,
+            (int)existing_channel->uri_length,
+            existing_channel->original_uri);
+        return -1;
+    }
+
+    aeron_ipc_publication_t *ipc_publication = aeron_driver_conductor_find_ipc_publication_by_tag(
+        conductor, entity_tag);
+    if (NULL != ipc_publication)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "%" PRId64 " entityTag already in use: existingChannel=%.*s",
+            entity_tag,
+            (int)ipc_publication->channel_length,
+            ipc_publication->channel);
+        return -1;
+    }
+
+    return 0;
 }
 
 int aeron_diver_uri_publication_params(
@@ -239,6 +316,7 @@ int aeron_diver_uri_publication_params(
     params->signal_eos = true;
     params->spies_simulate_connection = context->spies_simulate_connection;
     params->has_session_id = false;
+    params->is_session_id_tagged = false;
     params->session_id = 0;
     params->entity_tag = AERON_URI_INVALID_TAG;
     params->response_correlation_id = AERON_NULL_VALUE;
@@ -252,24 +330,27 @@ int aeron_diver_uri_publication_params(
     aeron_uri_params_t *uri_params = AERON_URI_IPC == uri->type ?
         &uri->params.ipc.additional_params : &uri->params.udp.additional_params;
 
-    if (aeron_uri_publication_session_id_param(uri_params, conductor, params) < 0)
-    {
-        return -1;
-    }
-
     const char *entity_tag_str = AERON_URI_IPC == uri->type ? uri->params.ipc.entity_tag : uri->params.udp.entity_tag;
     if (NULL != entity_tag_str)
     {
-        errno = 0;
-        char *end_ptr;
-        long long entity_tag = strtoll(entity_tag_str, &end_ptr, 10);
-        if (0 != errno || *end_ptr != '\0')
+        long long entity_tag;
+        if (aeron_uri_parse_decimal(entity_tag_str, &entity_tag) < 0)
         {
             AERON_SET_ERR(EINVAL, "Entity tag invalid: %s", entity_tag_str);
             return -1;
         }
 
+        if (aeron_uri_publication_validate_entity_tag(conductor, (int64_t)entity_tag) < 0)
+        {
+            return -1;
+        }
+
         params->entity_tag = (int64_t)entity_tag;
+    }
+
+    if (aeron_uri_publication_session_id_param(uri_params, conductor, params, AERON_URI_IPC == uri->type) < 0)
+    {
+        return -1;
     }
 
     if (aeron_uri_linger_timeout_param(uri_params, params) < 0)
@@ -292,6 +373,19 @@ int aeron_diver_uri_publication_params(
         return -1;
     }
 
+    size_t max_message_length = aeron_compute_max_message_length(params->term_length);
+    if (params->mtu_length > max_message_length)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "MTU greater than max message length for term length: mtu=%" PRIu64 " maxMessageLength=%" PRIu64
+            " termLength=%" PRIu64,
+            (uint64_t)params->mtu_length,
+            (uint64_t)max_message_length,
+            (uint64_t)params->term_length);
+        return -1;
+    }
+
     params->publication_window_length = (int32_t)aeron_producer_window_length(
         AERON_URI_IPC == uri->type ? context->ipc_publication_window_length : context->publication_window_length,
         params->term_length);
@@ -306,6 +400,7 @@ int aeron_diver_uri_publication_params(
 
     int32_t initial_term_id;
     int32_t term_id;
+    int32_t term_offset;
     int parse_result;
 
     parse_result = aeron_uri_get_int32(uri_params, AERON_URI_INITIAL_TERM_ID_KEY, &initial_term_id);
@@ -322,13 +417,15 @@ int aeron_diver_uri_publication_params(
     }
     count += parse_result > 0 ? 1 : 0;
 
-    const char *term_offset_str = aeron_uri_find_param_value(uri_params, AERON_URI_TERM_OFFSET_KEY);
-    count += term_offset_str ? 1 : 0;
+    parse_result = aeron_uri_get_int32(uri_params, AERON_URI_TERM_OFFSET_KEY, &term_offset);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+    count += parse_result > 0 ? 1 : 0;
 
     if (count > 0)
     {
-        char *end_ptr = NULL;
-
         if (count < 3)
         {
             AERON_SET_ERR(
@@ -340,20 +437,6 @@ int aeron_diver_uri_publication_params(
             return -1;
         }
 
-        errno = 0;
-        end_ptr = NULL;
-        uint64_t term_offset = strtoull(term_offset_str, &end_ptr, 0);
-        if ((term_offset == 0 && 0 != errno) || end_ptr == term_offset_str)
-        {
-            AERON_SET_ERR(
-                EINVAL,
-                "could not parse %s=%s in URI: %s",
-                AERON_URI_TERM_OFFSET_KEY,
-                term_offset_str,
-                strerror(errno));
-            return -1;
-        }
-
         if (aeron_sub_wrap_i32(term_id, initial_term_id) < 0)
         {
             AERON_SET_ERR(
@@ -361,16 +444,22 @@ int aeron_diver_uri_publication_params(
                 "Param difference greater than 2^31 - 1: %s=%" PRId32 " %s=%" PRId32,
                 AERON_URI_INITIAL_TERM_ID_KEY,
                 initial_term_id,
-                AERON_URI_TERM_OFFSET_KEY,
+                AERON_URI_TERM_ID_KEY,
                 term_id);
             return -1;
         }
 
-        if (term_offset > params->term_length)
+        if (term_offset < 0)
+        {
+            AERON_SET_ERR(EINVAL, "Param %s=%" PRId32 " out of range", AERON_URI_TERM_OFFSET_KEY, term_offset);
+            return -1;
+        }
+
+        if ((uint64_t)term_offset > params->term_length)
         {
             AERON_SET_ERR(
                 EINVAL,
-                "Param %s=%" PRIu64 " > %s=%" PRIu64,
+                "Param %s=%" PRId32 " > %s=%" PRIu64,
                 AERON_URI_TERM_OFFSET_KEY,
                 term_offset,
                 AERON_URI_TERM_LENGTH_KEY,
@@ -378,17 +467,17 @@ int aeron_diver_uri_publication_params(
             return -1;
         }
 
-        if ((term_offset & (AERON_LOGBUFFER_FRAME_ALIGNMENT - 1u)) != 0)
+        if ((term_offset & (AERON_LOGBUFFER_FRAME_ALIGNMENT - 1)) != 0)
         {
             AERON_SET_ERR(
                 EINVAL,
-                "Param %s=%" PRIu64 " must be multiple of FRAME_ALIGNMENT",
+                "Param %s=%" PRId32 " must be multiple of FRAME_ALIGNMENT",
                 AERON_URI_TERM_OFFSET_KEY,
                 term_offset);
             return -1;
         }
 
-        params->term_offset = term_offset;
+        params->term_offset = (size_t)term_offset;
         params->initial_term_id = initial_term_id;
         params->term_id = term_id;
         params->has_position = true;
@@ -598,6 +687,32 @@ int aeron_publication_params_validate_mtu_for_sndbuf(
     return 0;
 }
 
+int aeron_publication_params_validate_stream_id(aeron_uri_t *uri, int32_t stream_id)
+{
+    aeron_uri_params_t *uri_params = AERON_URI_IPC == uri->type ?
+        &uri->params.ipc.additional_params : &uri->params.udp.additional_params;
+
+    int32_t uri_stream_id;
+    int parse_result = aeron_uri_get_int32(uri_params, AERON_URI_STREAM_ID_KEY, &uri_stream_id);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+
+    if (parse_result > 0 && uri_stream_id != stream_id)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "%s=%" PRId32 " does not match provided streamId=%" PRId32,
+            AERON_URI_STREAM_ID_KEY,
+            uri_stream_id,
+            stream_id);
+        return -1;
+    }
+
+    return 0;
+}
+
 int aeron_driver_uri_get_timestamp_offset(aeron_uri_t *uri, const char *key, int32_t *offset)
 {
     *offset = AERON_NULL_VALUE;
@@ -620,13 +735,10 @@ int aeron_driver_uri_get_timestamp_offset(aeron_uri_t *uri, const char *key, int
         return 0;
     }
 
-    char *end_ptr = NULL;
-    errno = 0;
-    long parse_offset = strtol(offset_str, &end_ptr, 0);
-    errno = 0 == errno && '\0' != *end_ptr ? EINVAL : 0;
-    if (0 != errno)
+    long long parse_offset;
+    if (aeron_uri_parse_decimal(offset_str, &parse_offset) < 0 || parse_offset < INT32_MIN || INT32_MAX < parse_offset)
     {
-        AERON_SET_ERR(errno, "Invalid %s: %s", AERON_URI_MEDIA_RCV_TIMESTAMP_OFFSET_KEY, offset_str);
+        AERON_SET_ERR(EINVAL, "Invalid %s: %s", key, offset_str);
         return -1;
     }
 

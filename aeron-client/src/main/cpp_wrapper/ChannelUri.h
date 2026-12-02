@@ -63,6 +63,7 @@ static constexpr const char GROUP_TAG_PARAM_NAME[] = "gtag";
 static constexpr const char SPIES_SIMULATE_CONNECTION_PARAM_NAME[] = "ssc";
 static constexpr const char SOCKET_SNDBUF_PARAM_NAME[] = "so-sndbuf";
 static constexpr const char SOCKET_RCVBUF_PARAM_NAME[] = "so-rcvbuf";
+static constexpr const char SOCKET_TOS_PARAM_NAME[] = "so-tos";
 static constexpr const char RECEIVER_WINDOW_LENGTH_PARAM_NAME[] = "rcv-wnd";
 static constexpr const char MEDIA_RCV_TIMESTAMP_OFFSET_PARAM_NAME[] = "media-rcv-ts-offset";
 static constexpr const char CHANNEL_RCV_TIMESTAMP_OFFSET_PARAM_NAME[] = "channel-rcv-ts-offset";
@@ -70,8 +71,10 @@ static constexpr const char CHANNEL_SND_TIMESTAMP_OFFSET_PARAM_NAME[] = "channel
 static constexpr const char RESPONSE_CORRELATION_ID_PARAM_NAME[] = "response-correlation-id";
 static constexpr const char NAK_DELAY_PARAM_NAME[] = "nak-delay";
 static constexpr const char UNTETHERED_WINDOW_LIMIT_TIMEOUT_PARAM_NAME[] = "untethered-window-limit-timeout";
+static constexpr const char UNTETHERED_LINGER_TIMEOUT_PARAM_NAME[] = "untethered-linger-timeout";
 static constexpr const char UNTETHERED_RESTING_TIMEOUT_PARAM_NAME[] = "untethered-resting-timeout";
 static constexpr const char MAX_RESEND_PARAM_NAME[] = "max-resend";
+static constexpr const char PUBLICATION_WINDOW_LENGTH_PARAM_NAME[] = "pub-wnd";
 
 using namespace aeron::util;
 
@@ -268,8 +271,8 @@ public:
                         case ':':
                         case '|':
                         case '=':
-                            throw IllegalStateException(
-                                "encountered '" + std::to_string(c) + "' within media definition at index " +
+                            throw IllegalArgumentException(
+                                "encountered '" + std::string(1, c) + "' within media definition at index " +
                                     std::to_string(i) + " in " + uri, SOURCEINFO, EINVAL);
 
                         default:

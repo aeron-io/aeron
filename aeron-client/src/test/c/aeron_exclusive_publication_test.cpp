@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 Real Logic Limited.
+ * Copyright 2014-2026 Real Logic Limited.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -107,6 +107,11 @@ public:
     static int64_t reserved_value_supplier(void *clientd, uint8_t *buffer, size_t frame_length)
     {
         return (int64_t)frame_length * 19;
+    }
+
+    static int64_t frame_term_offset_reserved_value_supplier(void *clientd, uint8_t *buffer, size_t frame_length)
+    {
+        return reinterpret_cast<aeron_data_header_t *>(buffer)->term_offset;
     }
 
     aeron_data_header_t *verifyHeader(
@@ -309,6 +314,34 @@ TEST_F(ExclusivePublicationTest, offerFragmentedMessage)
         msgBuffer + (MAX_MESSAGE_SIZE - last_data_chunk_length), last_data_chunk_length));
 }
 
+TEST_F(ExclusivePublicationTest, offerFragmentedMessageShouldPassEachFrameToReservedValueSupplier)
+{
+    const int32_t frame_count = 4;
+    uint8_t msgBuffer[(MAX_PAYLOAD_SIZE * (frame_count - 1)) + 100];
+    memset(msgBuffer, 'x', sizeof(msgBuffer));
+    const int32_t term_count = 5;
+    const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const int32_t term_offset = 512;
+    createPublication(term_count, term_offset);
+
+    const int64_t position = aeron_exclusive_publication_offer(
+        m_publication,
+        msgBuffer,
+        sizeof(msgBuffer),
+        frame_term_offset_reserved_value_supplier,
+        nullptr);
+
+    ASSERT_EQ(5255840, position);
+    const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[partition_index];
+    for (int32_t i = 0; i < frame_count; i++)
+    {
+        const int32_t frame_offset = term_offset + (i * MTU_LENGTH);
+        const auto *header = reinterpret_cast<const aeron_data_header_t *>(term_buffer->addr + frame_offset);
+        EXPECT_EQ(frame_offset, header->term_offset) << "frame " << i;
+        EXPECT_EQ(frame_offset, header->reserved_value) << "frame " << i;
+    }
+}
+
 TEST_F(ExclusivePublicationTest, vectorOfferUnfragmentedMessage)
 {
     const char *payload = "Aeron is awesome squared!";
@@ -412,6 +445,39 @@ TEST_F(ExclusivePublicationTest, vectorOfferFragmentedMessage)
         msgBuffer3 + (sizeof(msgBuffer3) - last_data_chunk_length), last_data_chunk_length));
 }
 
+TEST_F(ExclusivePublicationTest, vectorOfferFragmentedMessageShouldPassEachFrameToReservedValueSupplier)
+{
+    const int32_t frame_count = 4;
+    uint8_t msgBuffer[(MAX_PAYLOAD_SIZE * (frame_count - 1)) + 100];
+    memset(msgBuffer, 'x', sizeof(msgBuffer));
+    aeron_iovec_t iov[2];
+    iov[0].iov_base = msgBuffer;
+    iov[0].iov_len = 333;
+    iov[1].iov_base = msgBuffer + 333;
+    iov[1].iov_len = sizeof(msgBuffer) - 333;
+    const int32_t term_count = 5;
+    const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const int32_t term_offset = 512;
+    createPublication(term_count, term_offset);
+
+    const int64_t position = aeron_exclusive_publication_offerv(
+        m_publication,
+        iov,
+        2,
+        frame_term_offset_reserved_value_supplier,
+        nullptr);
+
+    ASSERT_EQ(5255840, position);
+    const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[partition_index];
+    for (int32_t i = 0; i < frame_count; i++)
+    {
+        const int32_t frame_offset = term_offset + (i * MTU_LENGTH);
+        const auto *header = reinterpret_cast<const aeron_data_header_t *>(term_buffer->addr + frame_offset);
+        EXPECT_EQ(frame_offset, header->term_offset) << "frame " << i;
+        EXPECT_EQ(frame_offset, header->reserved_value) << "frame " << i;
+    }
+}
+
 TEST_F(ExclusivePublicationTest, tryClaimMaxPayloadSize)
 {
     aeron_buffer_claim_t buffer_claim = {};
@@ -504,27 +570,28 @@ TEST_F(ExclusivePublicationTest, offerClosed)
     EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
 }
 
-// TEST_F(ExclusivePublicationTest, offerAdminActionIfTermCountDoesNotMatch)
-// {
-//     const char *payload = "Aeron is awesome!";
-//     const size_t length = strlen(payload);
-//     const int32_t term_offset = 4096;
-//     const int32_t term_count = 16;
-//     createPublication(term_count, term_offset);
-//
-//     const int64_t position = aeron_exclusive_publication_offer(
-//         m_publication,
-//         reinterpret_cast<const uint8_t *>(payload),
-//         length,
-//         reserved_value_supplier,
-//         nullptr);
-//
-//     ASSERT_EQ(AERON_PUBLICATION_ADMIN_ACTION, position);
-//     const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[0];
-//     auto *header = (aeron_data_header_t *)(term_buffer->addr + term_offset);
-//     EXPECT_EQ(0, header->frame_header.frame_length);
-//     EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
-// }
+TEST_F(ExclusivePublicationTest, offerAdminActionIfMessageDoesNotFitIntoCurrentTerm)
+{
+    char payload[64];
+    memset(payload, 'x', sizeof(payload));
+    const size_t length = sizeof(payload);
+    const int32_t term_offset = TERM_LENGTH - 32;
+    const int32_t term_count = 16;
+    createPublication(term_count, term_offset);
+
+    const int64_t position = aeron_exclusive_publication_offer(
+        m_publication,
+        reinterpret_cast<const uint8_t *>(payload),
+        length,
+        reserved_value_supplier,
+        nullptr);
+
+    ASSERT_EQ(AERON_PUBLICATION_ADMIN_ACTION, position);
+    const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[0];
+    auto *header = (aeron_data_header_t *)(term_buffer->addr + term_offset);
+    EXPECT_EQ(0, header->frame_header.frame_length);
+    EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
+}
 
 TEST_F(ExclusivePublicationTest, offerBackPressureIfPublicationLimitReached)
 {
@@ -590,6 +657,29 @@ TEST_F(ExclusivePublicationTest, offerMaxPositionExceededIfPublicationLimitReach
     const auto term_offset = (int32_t)(TERM_LENGTH - length - 1);
     const int32_t term_id = INT32_MIN + (INITIAL_TERM_ID - 1);
     createPublication(term_count, term_offset, term_id);
+
+    const int64_t position = aeron_exclusive_publication_offer(
+        m_publication,
+        reinterpret_cast<const uint8_t *>(payload),
+        length,
+        reserved_value_supplier,
+        nullptr);
+
+    ASSERT_EQ(AERON_PUBLICATION_MAX_POSITION_EXCEEDED, position);
+}
+
+TEST_F(ExclusivePublicationTest, offerMaxPositionExceededIfAlignedFrameReachesMaxPosition)
+{
+    const char *payload = "Aeron is awesome!";
+    const size_t length = strlen(payload);
+    const int32_t term_count = INT32_MAX;
+    const auto term_offset = (int32_t)(TERM_LENGTH - AERON_LOGBUFFER_FRAME_ALIGNMENT);
+    const int32_t term_id = INT32_MIN + (INITIAL_TERM_ID - 1);
+    createPublication(term_count, term_offset, term_id);
+    const int64_t limit_position = aeron_logbuffer_compute_position(
+        term_id, term_offset, m_publication->position_bits_to_shift, m_publication->initial_term_id);
+    aeron_counter_set_release(m_position_limit_addr, limit_position);
+    ASSERT_LT(limit_position + (int64_t)length, m_publication->max_possible_position);
 
     const int64_t position = aeron_exclusive_publication_offer(
         m_publication,
@@ -744,29 +834,6 @@ TEST_F(ExclusivePublicationTest, vectorOfferClosed)
     EXPECT_EQ(0, header->frame_header.frame_length);
     EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
 }
-
-// TEST_F(ExclusivePublicationTest, vectorOfferAdminActionIfTermCountDoesNotMatch)
-// {
-//     const char *payload = "Aeron is awesome squared!";
-//     aeron_iovec_t iov[1];
-//     iov[0].iov_base = const_cast<uint8_t *>(reinterpret_cast<const uint8_t *>(payload));
-//     iov[0].iov_len = strlen(payload);
-//     const int32_t term_offset = 4096;
-//     m_publication->log_meta_data->active_term_count = 5;
-//
-//     const int64_t position = aeron_exclusive_publication_offerv(
-//         m_publication,
-//         iov,
-//         1,
-//         reserved_value_supplier,
-//         nullptr);
-//
-//     ASSERT_EQ(AERON_PUBLICATION_ADMIN_ACTION, position);
-//     const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[0];
-//     auto *header = (aeron_data_header_t *)(term_buffer->addr + term_offset);
-//     EXPECT_EQ(0, header->frame_header.frame_length);
-//     EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
-// }
 
 TEST_F(ExclusivePublicationTest, vectorOfferBackPressureIfPublicationLimitReached)
 {

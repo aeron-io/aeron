@@ -16,21 +16,12 @@
 
 include(CheckSymbolExists)
 
-if (MSVC AND "${CMAKE_SYSTEM_NAME}" MATCHES "Windows")
-    set(AERON_LIB_WINSOCK_LIBS wsock32 ws2_32 Iphlpapi)
-    set(WSAPOLL_PROTOTYPE_EXISTS True)
-endif ()
-
 if (MSVC)
     set(AERON_STATIC_LIB_LINK_OPTS "")
 else()
     # Because dlsym() is used to load strategies.
     set(AERON_STATIC_LIB_LINK_OPTS "-rdynamic")
 endif()
-
-if (WSAPOLL_PROTOTYPE_EXISTS)
-    add_definitions(-DHAVE_WSAPOLL)
-endif ()
 
 if ("${CMAKE_SYSTEM_NAME}" MATCHES "Linux")
     set(CMAKE_REQUIRED_DEFINITIONS "-D_GNU_SOURCE")
@@ -192,7 +183,7 @@ SET(HEADERS
 add_library(aeron_archive_c_client SHARED ${SOURCE} ${HEADERS})
 add_library(aeron::aeron_archive_c_client ALIAS aeron_archive_c_client)
 
-add_dependencies(aeron_archive_c_client c_codecs)
+add_dependencies(aeron_archive_c_client c_codecs aeron_version_gitsha)
 
 target_include_directories(aeron_archive_c_client
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>" "$<INSTALL_INTERFACE:include/aeron>"
@@ -207,7 +198,7 @@ target_link_libraries(
 add_library(aeron_archive_c_client_static STATIC ${SOURCE} ${HEADERS})
 add_library(aeron::aeron_archive_c_client_static ALIAS aeron_archive_c_client_static)
 
-add_dependencies(aeron_archive_c_client_static c_codecs)
+add_dependencies(aeron_archive_c_client_static c_codecs aeron_version_gitsha)
 
 target_include_directories(aeron_archive_c_client_static
     PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>" "$<INSTALL_INTERFACE:include/aeron>"

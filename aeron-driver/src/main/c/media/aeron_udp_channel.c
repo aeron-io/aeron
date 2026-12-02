@@ -19,6 +19,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <ctype.h>
 #include <string.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -205,6 +206,36 @@ int aeron_uri_udp_canonicalise(
     }
 
     return snprintf(canonical_form, length, "UDP-%s-%s%s", local_data_str, remote_data_str, unique_suffix);
+}
+
+/*
+ * The Java driver parses ttl with Integer.parseInt and the socket rejects values outside 0..255, so accept the
+ * same values: an optional '+' followed by decimal digits, from 0 to 255.
+ */
+static int aeron_udp_channel_validate_multicast_ttl(const char *ttl)
+{
+    if (NULL == ttl)
+    {
+        return 0;
+    }
+
+    const char *digits = '+' == *ttl ? ttl + 1 : ttl;
+    char *end_ptr = NULL;
+    long value = -1;
+
+    errno = 0;
+    if (isdigit((unsigned char)*digits))
+    {
+        value = strtol(ttl, &end_ptr, 10);
+    }
+
+    if (0 != errno || NULL == end_ptr || '\0' != *end_ptr || value < 0 || value > UINT8_MAX)
+    {
+        AERON_SET_ERR(EINVAL, "invalid %s=%s, must be a number from 0 to 255", AERON_UDP_CHANNEL_TTL_KEY, ttl);
+        return -1;
+    }
+
+    return 0;
 }
 
 static int aeron_udp_channel_verify_timestamp_offsets_do_not_overlap(aeron_udp_channel_t *channel)
@@ -448,6 +479,10 @@ int aeron_udp_channel_finish_parse(
         }
 
         _channel->interface_index = interface_index;
+        if (aeron_udp_channel_validate_multicast_ttl(_channel->uri.params.udp.ttl) < 0)
+        {
+            goto error_cleanup;
+        }
         _channel->multicast_ttl = aeron_uri_multicast_ttl(&_channel->uri);
         memcpy(&_channel->local_data, &interface_addr, AERON_ADDR_LEN(&interface_addr));
         memcpy(&_channel->local_control, &interface_addr, AERON_ADDR_LEN(&interface_addr));

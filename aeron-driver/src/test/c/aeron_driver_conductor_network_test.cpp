@@ -686,6 +686,29 @@ TEST_F(DriverConductorNetworkTest, shouldErrorWithUnknownSessionIdTag)
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldAddNetworkPublicationWithMatchingStreamIdParam)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id, CHANNEL_1 "|stream-id=101", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenStreamIdParamDoesNotMatchNetworkPublication)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id, CHANNEL_1 "|stream-id=102", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 0u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
 TEST_F(DriverConductorNetworkTest, shouldErrorWithInvalidSessionIdTag)
 {
     int64_t client_id = nextCorrelationId();
@@ -699,6 +722,131 @@ TEST_F(DriverConductorNetworkTest, shouldErrorWithInvalidSessionIdTag)
     doWorkUntilDone();
 
     EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldParseSessionIdTagAsDecimal)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1 "|tags=1001,10", STREAM_ID_1, false), 0);
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_2 "|session-id=tag:010", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 2u);
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    aeron_network_publication_t *pub_1 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_1);
+    aeron_network_publication_t *pub_2 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_2);
+    ASSERT_NE(nullptr, pub_2);
+    EXPECT_EQ(pub_1->session_id, pub_2->session_id);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWithSessionIdTagThatIsNotDecimal)
+{
+    const char *tags[] = { "tag:0x3EA", "tag: 1002", "tag:+1002" };
+
+    int64_t client_id = nextCorrelationId();
+    ASSERT_EQ(addPublication(client_id, nextCorrelationId(), CHANNEL_1 "|tags=1001,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    for (const char *tag : tags)
+    {
+        std::string channel = std::string(CHANNEL_2 "|session-id=") + tag;
+        ASSERT_EQ(addPublication(client_id, nextCorrelationId(), channel.c_str(), STREAM_ID_1, false), 0);
+        doWorkUntilDone();
+
+        SCOPED_TRACE(tag);
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _));
+        readAllBroadcastsFromConductor(mock_broadcast_handler);
+        testing::Mock::VerifyAndClearExpectations(&m_mockCallbacks);
+    }
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenTaggedSessionIdHasDifferentTermLength)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(
+        client_id, pub_id_1, CHANNEL_1 "|tags=1001,1002|term-length=131072", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addPublication(
+        client_id, pub_id_2, CHANNEL_2 "|session-id=tag:1002|term-length=65536", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenTaggedSessionIdHasDifferentMtu)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(
+        client_id, pub_id_1, CHANNEL_1 "|tags=1001,1002|term-length=131072|mtu=8192", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_2 "|session-id=tag:1002|mtu=4096", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenEntityTagIsInUseByNetworkPublication)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+    int64_t pub_id_3 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1 "|tags=1001,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_2 "|tags=1003,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    ASSERT_EQ(addPublication(client_id, pub_id_3, AERON_IPC_CHANNEL "?tags=1004,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+    EXPECT_EQ(aeron_driver_conductor_num_ipc_publications(&m_conductor.m_conductor), 0u);
+
+    {
+        testing::InSequence sequence;
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_2));
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_3));
+    }
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenNetworkPublicationWithEntityTagIsAddedAgain)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1 "|tags=1001,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_1 "|tags=1001,1002", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_2));
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
@@ -970,6 +1118,39 @@ TEST_F(DriverConductorNetworkTest, shouldReportControlAddressReResolutionErrorEv
 
     EXPECT_EQ(1, aeron_counter_get_acquire(driverErrorCounter));
     EXPECT_EQ(0, aeron_errcode());
+
+    typedef struct data_stct
+    {
+        int32_t observation_count;
+        char error[AERON_ERROR_MAX_TOTAL_LENGTH];
+    } data_t;
+
+    data_t data = {};
+    data.error[0] = '\0';
+
+    auto read_error_log_func = [](
+        int32_t observation_count,
+        int64_t first_observation_timestamp,
+        int64_t last_observation_timestamp,
+        const char *error,
+        size_t error_length,
+        void *clientd)
+    {
+        auto dat = (data_t *)clientd;
+        dat->observation_count = observation_count;
+        memcpy(dat->error, error, error_length);
+        dat->error[error_length] = '\0';
+    };
+    EXPECT_EQ(
+        1,
+        aeron_error_log_read(
+            m_conductor.m_conductor.error_log.buffer,
+            m_conductor.m_conductor.error_log.buffer_capacity,
+            read_error_log_func,
+            &data,
+                0));
+    EXPECT_EQ(1, data.observation_count);
+    EXPECT_STREQ("WARN - could not re-resolve: control=*#&(%#%&", data.error);
 }
 
 TEST_F(DriverConductorNetworkTest, shouldSkipEndpointAddressReResolutionIfEndpointIsNotActive)
@@ -1029,7 +1210,7 @@ TEST_F(DriverConductorNetworkTest, shouldReportEndpointAddressReResolutionErrorE
     m_conductor.m_conductor.context->sender_proxy = nullptr;
 
     aeron_command_re_resolve_t cmd;
-    cmd.endpoint_name = "*#&(%#%&";
+    cmd.endpoint_name = "abc%42";
     cmd.endpoint = &endpoint;
     cmd.destination = nullptr;
     memset(&cmd.existing_addr, 0, sizeof(cmd.existing_addr));
@@ -1046,4 +1227,37 @@ TEST_F(DriverConductorNetworkTest, shouldReportEndpointAddressReResolutionErrorE
 
     EXPECT_EQ(1, aeron_counter_get_acquire(driverErrorCounter));
     EXPECT_EQ(0, aeron_errcode());
+
+    typedef struct data_stct
+    {
+        int32_t observation_count;
+        char error[AERON_ERROR_MAX_TOTAL_LENGTH];
+    } data_t;
+
+    data_t data = {};
+    data.error[0] = '\0';
+
+    auto read_error_log_func = [](
+        int32_t observation_count,
+        int64_t first_observation_timestamp,
+        int64_t last_observation_timestamp,
+        const char *error,
+        size_t error_length,
+        void *clientd)
+    {
+        auto dat = (data_t *)clientd;
+        dat->observation_count = observation_count;
+        memcpy(dat->error, error, error_length);
+        dat->error[error_length] = '\0';
+    };
+    EXPECT_EQ(
+        1,
+        aeron_error_log_read(
+            m_conductor.m_conductor.error_log.buffer,
+            m_conductor.m_conductor.error_log.buffer_capacity,
+            read_error_log_func,
+            &data,
+                0));
+    EXPECT_EQ(1, data.observation_count);
+    EXPECT_STREQ("WARN - could not re-resolve: endpoint=abc%42", data.error);
 }

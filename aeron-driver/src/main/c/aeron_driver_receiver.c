@@ -24,14 +24,6 @@
 #include "media/aeron_receive_channel_endpoint.h"
 #include "aeron_driver_receiver.h"
 
-#if !defined(HAVE_STRUCT_MMSGHDR)
-struct mmsghdr
-{
-    struct msghdr msg_hdr;
-    unsigned int msg_len;
-};
-#endif
-
 int aeron_driver_receiver_init(
     aeron_driver_receiver_t *receiver,
     aeron_driver_context_t *context,
@@ -60,6 +52,15 @@ int aeron_driver_receiver_init(
 
         receiver->recv_buffers.iov[i].iov_base = receiver->recv_buffers.buffers[i] + offset;
         receiver->recv_buffers.iov[i].iov_len = AERON_DRIVER_RECEIVER_MAX_UDP_PACKET_LENGTH;
+
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_name = &receiver->recv_buffers.addrs[i];
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_namelen = sizeof(receiver->recv_buffers.addrs[i]);
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_iov = &receiver->recv_buffers.iov[i];
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_iovlen = 1;
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_flags = 0;
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_control = NULL;
+        receiver->recv_buffers.mmsghdr[i].msg_hdr.msg_controllen = 0;
+        receiver->recv_buffers.mmsghdr[i].msg_len = 0;
     }
 
     if (aeron_udp_channel_data_paths_init(
@@ -86,6 +87,11 @@ int aeron_driver_receiver_init(
     receiver->poller_poll_func = context->udp_channel_transport_bindings->poller_poll_func;
     receiver->recvmmsg_func = context->udp_channel_transport_bindings->recvmmsg_func;
     receiver->error_log = error_log;
+
+    receiver->duty_cycle_counter = 0;
+    receiver->duty_cycle_ratio = context->receiver_poll_to_slow_work_ratio;
+    receiver->status_message_send_timeout_ns = (int64_t)(context->status_message_timeout_ns >> 1);
+    receiver->slow_tick_work_deadline_ns = 0;
 
     receiver->receiver_proxy.command_queue = &context->receiver_command_queue;
     receiver->receiver_proxy.fail_counter = aeron_system_counter_addr(
@@ -119,55 +125,15 @@ static void aeron_driver_receiver_on_rb_command_queue(
     cmd->func(clientd, cmd);
 }
 
-int aeron_driver_receiver_do_work(void *clientd)
+static int aeron_driver_receiver_slow_tick_work(aeron_driver_receiver_t *receiver, int64_t now_ns)
 {
-    struct mmsghdr mmsghdr[AERON_DRIVER_RECEIVER_IO_VECTOR_LENGTH_MAX];
-    aeron_driver_receiver_t *receiver = (aeron_driver_receiver_t *)clientd;
-
-    const size_t vlen = receiver->recv_buffers.vector_capacity;
-    int64_t now_ns = receiver->context->nano_clock();
-    aeron_clock_update_cached_nano_time(receiver->context->receiver_cached_clock, now_ns);
-
-    aeron_duty_cycle_tracker_t *tracker = receiver->context->receiver_duty_cycle_tracker;
-    tracker->measure_and_update(tracker->state, now_ns);
-
     int work_count = (int)aeron_spsc_rb_read(
         receiver->receiver_proxy.command_queue,
         aeron_driver_receiver_on_rb_command_queue,
         receiver,
         AERON_COMMAND_DRAIN_LIMIT);
 
-    for (size_t i = 0; i < vlen; i++)
-    {
-        mmsghdr[i].msg_hdr.msg_name = &receiver->recv_buffers.addrs[i];
-        mmsghdr[i].msg_hdr.msg_namelen = sizeof(receiver->recv_buffers.addrs[i]);
-        mmsghdr[i].msg_hdr.msg_iov = &receiver->recv_buffers.iov[i];
-        mmsghdr[i].msg_hdr.msg_iovlen = 1;
-        mmsghdr[i].msg_hdr.msg_flags = 0;
-        mmsghdr[i].msg_hdr.msg_control = NULL;
-        mmsghdr[i].msg_hdr.msg_controllen = 0;
-        mmsghdr[i].msg_len = 0;
-    }
-
-    int64_t bytes_received = 0;
-    int poll_result = receiver->poller_poll_func(
-        &receiver->poller,
-        mmsghdr,
-        vlen,
-        &bytes_received,
-        receiver->data_paths.recv_func,
-        receiver->recvmmsg_func,
-        receiver);
-
-    if (poll_result < 0)
-    {
-        AERON_APPEND_ERR("%s", "receiver poller_poll");
-        aeron_driver_receiver_log_error(receiver);
-    }
-
-    aeron_counter_get_and_add_release(receiver->total_bytes_received_counter, bytes_received);
-
-    for (size_t i = 0, length = receiver->images.length; i < length; i++)
+    for (int i = (int)receiver->images.length - 1; i >= 0; i--)
     {
         aeron_publication_image_t *image = receiver->images.array[i].image;
 
@@ -208,6 +174,9 @@ int aeron_driver_receiver_do_work(void *clientd)
         }
     }
 
+    receiver->duty_cycle_counter = 0;
+    receiver->slow_tick_work_deadline_ns = now_ns + receiver->status_message_send_timeout_ns;
+
     for (int last_index = (int)receiver->pending_setups.length - 1, i = last_index; i >= 0; i--)
     {
         aeron_driver_receiver_pending_setup_entry_t *entry = &receiver->pending_setups.array[i];
@@ -230,7 +199,7 @@ int aeron_driver_receiver_do_work(void *clientd)
             }
             else if (aeron_receive_channel_endpoint_should_elicit_setup_message(entry->endpoint))
             {
-                if (aeron_receive_channel_endpoint_send_sm(
+                aeron_receive_channel_endpoint_send_sm(
                     entry->endpoint,
                     entry->destination,
                     &entry->control_addr,
@@ -239,13 +208,8 @@ int aeron_driver_receiver_do_work(void *clientd)
                     0,
                     0,
                     0,
-                    AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG) < 0)
-                {
-                    AERON_APPEND_ERR("%s", "receiver send periodic SM");
-                    aeron_driver_receiver_log_error(receiver);
-                }
-
-                entry->time_of_status_message_ns = now_ns;
+                    AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG);
+                entry->time_of_status_message_ns = now_ns; // throttle attempts even for failed sends
                 work_count++;
             }
         }
@@ -256,9 +220,50 @@ int aeron_driver_receiver_do_work(void *clientd)
         receiver->re_resolution_deadline_ns = now_ns + (int64_t)receiver->context->re_resolution_check_interval_ns;
         aeron_udp_transport_poller_check_receive_endpoint_re_resolutions(
             &receiver->poller, now_ns, receiver->context->conductor_proxy);
+        work_count++;
     }
 
-    return work_count + (int)bytes_received;
+    return work_count;
+}
+
+int aeron_driver_receiver_do_work(void *clientd)
+{
+    aeron_driver_receiver_t *receiver = (aeron_driver_receiver_t *)clientd;
+
+    int64_t now_ns = receiver->context->nano_clock();
+    aeron_clock_update_cached_nano_time(receiver->context->receiver_cached_clock, now_ns);
+
+    aeron_duty_cycle_tracker_t *tracker = receiver->context->receiver_duty_cycle_tracker;
+    tracker->measure_and_update(tracker->state, now_ns);
+
+    int64_t bytes_received = 0;
+    int poll_result = receiver->poller_poll_func(
+        &receiver->poller,
+        receiver->recv_buffers.mmsghdr,
+        receiver->recv_buffers.vector_capacity,
+        &bytes_received,
+        receiver->data_paths.recv_func,
+        receiver->recvmmsg_func,
+        receiver);
+
+    if (poll_result < 0)
+    {
+        AERON_APPEND_ERR("%s", "receiver poller_poll");
+        aeron_driver_receiver_log_error(receiver);
+    }
+
+    aeron_counter_get_and_add_release(receiver->total_bytes_received_counter, bytes_received);
+
+    int work_count = (int)bytes_received;
+
+    if (0 == bytes_received ||
+        ++receiver->duty_cycle_counter >= receiver->duty_cycle_ratio ||
+        receiver->slow_tick_work_deadline_ns <= now_ns)
+    {
+        work_count += aeron_driver_receiver_slow_tick_work(receiver, now_ns);
+    }
+
+    return work_count;
 }
 
 static void aeron_driver_receiver_drain_pending_commands_on_close(
@@ -623,11 +628,11 @@ void aeron_driver_receiver_on_resolution_change(void *clientd, void *item)
             pending_setup->is_periodic)
         {
             memcpy(&pending_setup->control_addr, &cmd->new_addr, sizeof(pending_setup->control_addr));
-            aeron_counter_get_and_add_release(receiver->resolution_changes_counter, 1);
         }
     }
 
     aeron_receive_channel_endpoint_update_control_address(endpoint, destination, &cmd->new_addr);
+    aeron_counter_get_and_add_release(receiver->resolution_changes_counter, 1);
 }
 
 void aeron_driver_receiver_on_invalidate_image(void *clientd, void *item)
@@ -656,7 +661,8 @@ int aeron_driver_receiver_add_pending_setup(
     aeron_receive_destination_t *destination,
     int32_t session_id,
     int32_t stream_id,
-    struct sockaddr_storage *control_addr)
+    struct sockaddr_storage *control_addr,
+    bool is_periodic)
 {
     int ensure_capacity_result = 0;
     AERON_ARRAY_ENSURE_CAPACITY(
@@ -664,7 +670,7 @@ int aeron_driver_receiver_add_pending_setup(
 
     if (ensure_capacity_result < 0)
     {
-        AERON_APPEND_ERR("%s", "receiver add_pending_setup");
+        AERON_APPEND_ERR("%s", "failed to add entry to `receiver->pending_setups`");
         return ensure_capacity_result;
     }
 
@@ -675,12 +681,22 @@ int aeron_driver_receiver_add_pending_setup(
     entry->destination = destination;
     entry->session_id = session_id;
     entry->stream_id = stream_id;
-    entry->time_of_status_message_ns = aeron_clock_cached_nano_time(receiver->context->receiver_cached_clock);
-    entry->is_periodic = false;
-    if (NULL != control_addr)
+    entry->time_of_status_message_ns = 0;
+    entry->is_periodic = is_periodic;
+    memcpy(&entry->control_addr, control_addr, sizeof(entry->control_addr));
+
+    if (0 != aeron_receive_channel_endpoint_send_sm(
+        endpoint,
+        destination,
+        control_addr,
+        stream_id,
+        session_id,
+        0,
+        0,
+        0,
+        AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG))
     {
-        memcpy(&entry->control_addr, control_addr, sizeof(entry->control_addr));
-        entry->is_periodic = true;
+        entry->time_of_status_message_ns = aeron_clock_cached_nano_time(receiver->context->receiver_cached_clock);
     }
 
     return ensure_capacity_result;

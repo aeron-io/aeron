@@ -491,7 +491,9 @@ public class ArchiveMarkFile implements AutoCloseable
 
         final int filePageSize = null != ctx.aeron() ? ctx.aeron().context().filePageSize() :
             CommonContext.driverFilePageSize(
-                new File(ctx.aeronDirectoryName()), ctx.epochClock(), new CommonContext().driverTimeoutMs());
+                new File(ctx.aeronDirectoryName()),
+                ctx.epochClock(),
+                new CommonContext(ctx.properties()).driverTimeoutMs());
 
         LogBufferDescriptor.checkPageSize(filePageSize);
 

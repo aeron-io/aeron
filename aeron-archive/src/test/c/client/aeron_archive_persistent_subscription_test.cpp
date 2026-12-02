@@ -26,11 +26,15 @@
 #include "TestMediaDriver.h"
 #include "TestStandaloneArchive.h"
 #include "ArchiveClientTestUtils.h"
+#include "client/aeron_archive_client.h"
+#include "client/aeron_archive_context.h"
 
 extern "C"
 {
 #include "aeron_common.h"
 #include "aeron_counters.h"
+#include "aeron_subscription.h"
+#include "aeron_image.h"
 #include "concurrent/aeron_logbuffer_descriptor.h"
 #include "client/aeron_archive.h"
 #include "client/aeron_archive_persistent_subscription.h"
@@ -251,11 +255,12 @@ public:
         m_maxPayloadLength = constants.max_payload_length;
 
         aeron_t *aeron = aeron_archive_context_get_aeron(aeron_archive_get_archive_context(archive));
+        int64_t archive_id = aeron_archive_get_archive_id(archive);
         aeron_counters_reader_t *counters_reader = aeron_counters_reader(aeron);
         const std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
         int32_t rec_pos_id;
         while (AERON_NULL_COUNTER_ID == (rec_pos_id = aeron_archive_recording_pos_find_counter_id_by_session_id(
-            counters_reader, constants.session_id)))
+            counters_reader, constants.session_id, archive_id)))
         {
             if (std::chrono::steady_clock::now() >= deadline)
             {
@@ -520,9 +525,10 @@ public:
         aeron_exclusive_publication_constants(publication, &constants);
 
         const std::chrono::steady_clock::time_point counter_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        int64_t archive_id = aeron_archive_get_archive_id(archive);
         int32_t rec_pos_id;
         while (AERON_NULL_COUNTER_ID == (rec_pos_id = aeron_archive_recording_pos_find_counter_id_by_session_id(
-            counters_reader, constants.session_id)))
+            counters_reader, constants.session_id, archive_id)))
         {
             if (std::chrono::steady_clock::now() >= counter_deadline)
             {
@@ -813,6 +819,42 @@ private:
     std::uniform_int_distribution<unsigned short> m_byteGenerator = std::uniform_int_distribution<unsigned short>(0, UINT8_MAX);
 };
 
+TEST_F(AeronArchivePersistentSubscriptionTest, shouldReleaseImagesUponClose)
+{
+    aeron_archive_persistent_subscription_t *persistent_subscription = nullptr;
+    ASSERT_EQ(0, aeron_alloc((void **)&persistent_subscription, sizeof(aeron_archive_persistent_subscription_t)));
+    ASSERT_NE(nullptr, persistent_subscription);
+
+    aeron_subscription_t live_subscription = {};
+    live_subscription.is_closed = true;
+    aeron_image_t live_image = {};
+    live_image.refcnt = 1;
+    aeron_subscription_t replay_subscription = {};
+    replay_subscription.is_closed = true;
+    aeron_image_t replay_image = {};
+    replay_image.refcnt = 1;
+    persistent_subscription->add_live_subscription = nullptr;
+    persistent_subscription->live_subscription = &live_subscription;
+    persistent_subscription->live_image = &live_image;
+    persistent_subscription->add_replay_subscription = nullptr;
+    persistent_subscription->replay_subscription = &replay_subscription;
+    persistent_subscription->replay_image = &replay_image;
+    persistent_subscription->context = nullptr;
+    persistent_subscription->owns_context = false;
+    persistent_subscription->uncontrolled_assembler = nullptr;
+    persistent_subscription->assembler = nullptr;
+    persistent_subscription->archive = nullptr;
+    persistent_subscription->add_request_publication = nullptr;
+    persistent_subscription->request_publication = nullptr;
+    persistent_subscription->response_channel_archive_proxy = nullptr;
+    persistent_subscription->replay_session_id = AERON_NULL_VALUE;
+
+    aeron_archive_persistent_subscription_close(persistent_subscription);
+
+    EXPECT_EQ(0, live_image.refcnt);
+    EXPECT_EQ(0, replay_image.refcnt);
+}
+
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldAutoAllocateCounters)
 {
     TestArchive archive = createArchive(m_aeronDir);
@@ -849,13 +891,13 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldAutoAllocateCounters)
            const uint8_t *, size_t, const char *, size_t, void *clientd)
         {
             int32_t **ptrs = static_cast<int32_t **>(clientd);
-            if (type_id == AERON_PERSISTENT_SUBSCRIPTION_STATE_TYPE_ID)
+            if (type_id == AERON_COUNTER_ARCHIVE_PERSISTENT_SUBSCRIPTION_STATE_TYPE_ID)
                 *ptrs[0] = id;
-            else if (type_id == AERON_PERSISTENT_SUBSCRIPTION_JOIN_DIFFERENCE_TYPE_ID)
+            else if (type_id == AERON_COUNTER_ARCHIVE_PERSISTENT_SUBSCRIPTION_JOIN_DIFFERENCE_TYPE_ID)
                 *ptrs[1] = id;
-            else if (type_id == AERON_PERSISTENT_SUBSCRIPTION_LIVE_LEFT_COUNT_TYPE_ID)
+            else if (type_id == AERON_COUNTER_ARCHIVE_PERSISTENT_SUBSCRIPTION_LIVE_LEFT_COUNT_TYPE_ID)
                 *ptrs[2] = id;
-            else if (type_id == AERON_PERSISTENT_SUBSCRIPTION_LIVE_JOINED_COUNT_TYPE_ID)
+            else if (type_id == AERON_COUNTER_ARCHIVE_PERSISTENT_SUBSCRIPTION_LIVE_JOINED_COUNT_TYPE_ID)
                 *ptrs[3] = id;
         },
         counter_id_ptrs);
@@ -1141,6 +1183,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldStartFromLiveWithNoInitialR
         poller,
         [&] { return handler.messageCount() == live_messages.size(); });
     ASSERT_EQ(live_messages, handler.messages());
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 // Verifies that a persistent subscription transitions immediately to live when there
@@ -1311,6 +1355,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldNotReplayOldMessagesWhenSta
         [&] { return handler.messageCount() == new_messages.size(); });
 
     ASSERT_EQ(new_messages, handler.messages());
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldReplayFromSpecificMidRecordingPosition)
@@ -1367,6 +1413,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldReplayFromSpecificMidRecord
         isLive(persistent_subscription));
     ASSERT_EQ(remaining_messages.size(), handler.messageCount());
     ASSERT_TRUE(MessagesEq(remaining_messages, handler.messages()));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 // This test verifies that a persistent subscription can catchup from archive and then continues
@@ -1431,6 +1479,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldTransitionFromReplayToLiveW
         isLive(persistent_subscription));
 
     ASSERT_FALSE(aeron_archive_persistent_subscription_is_replaying(persistent_subscription));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 class AeronArchivePersistentSubscriptionCatchupTest
@@ -1545,9 +1595,9 @@ TEST_P(AeronArchivePersistentSubscriptionCatchupTest, shouldCatchupOnReplayBefor
 // A publisher publishes messages on an MDC channel which are recorded by the archive.
 // A persistent subscriber replays the recorded messages and then joins the live stream.
 // Once live, a second fast subscriber (on a separate media driver) joins the same MDC channel.
-// The publisher floods 64 large messages. Only the fast subscriber is polled during
-// this time — the persistent subscriber is not polled and falls behind, causing
-// its live image to be closed.
+// The publisher floods 1.5 terms (3 batches of 32 one-KB messages). Only the fast
+// subscriber is polled during this time — the persistent subscriber is not polled
+// and falls behind, causing its live image to be closed.
 // The persistent subscriber drops back to replay to catch up on the missed messages,
 // then rejoins the live stream.
 // All messages must be received exactly once and in order.
@@ -1651,24 +1701,40 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldDropFromLiveBackToReplayThe
             [&] { return 0; },
             [&] { return aeron_subscription_image_count(fast_subscription) > 0; });
 
-        const std::vector<std::vector<uint8_t>> back_pressure_messages = generateFixedMessages(64, ONE_KB_MESSAGE_SIZE);
-        persistent_publication.offer(back_pressure_messages);
+        int64_t *over_runs = aeron_counters_reader_addr(
+            aeron_counters_reader(aeron.aeron()), AERON_SYSTEM_COUNTER_ID_FLOW_CONTROL_OVER_RUNS);
+        const int64_t initial_over_runs = aeron_counter_get_acquire(over_runs);
 
+        std::vector<std::vector<uint8_t>> back_pressure_messages;
         size_t fast_count = 0;
-        executeUntil(
-            "fast subscription receives 64 messages",
+        for (int i = 0; i < 3; i++)
+        {
+            const std::vector<std::vector<uint8_t>> batch = generateFixedMessages(32, ONE_KB_MESSAGE_SIZE);
+            persistent_publication.offer(batch);
+            back_pressure_messages.insert(back_pressure_messages.end(), batch.begin(), batch.end());
+
+            executeUntil(
+                "fast subscription receives batch",
+                [&]
+                {
+                    return aeron_subscription_poll(
+                        fast_subscription,
+                        [](void *clientd, const uint8_t *, size_t, aeron_header_t *)
+                        {
+                            (*static_cast<size_t *>(clientd))++;
+                        },
+                        &fast_count,
+                        1);
+                },
+                [&] { return fast_count == back_pressure_messages.size(); });
+        }
+
+        waitUntil(
+            "live image is over-run",
             [&]
             {
-                return aeron_subscription_poll(
-                    fast_subscription,
-                    [](void *clientd, const uint8_t *, size_t, aeron_header_t *)
-                    {
-                        (*static_cast<size_t *>(clientd))++;
-                    },
-                    &fast_count,
-                    1);
-            },
-            [&] { return fast_count == 64; });
+                return aeron_counter_get_acquire(over_runs) > initial_over_runs;
+            });
 
         // Phase 6: persistent subscription drops back to replay
         executeUntil(
@@ -1838,24 +1904,40 @@ TEST_F(AeronArchivePersistentSubscriptionTest, canFallbackToReplayAfterStartingF
             [&] { return 0; },
             [&] { return aeron_subscription_image_count(fast_subscription) > 0; });
 
-        const std::vector<std::vector<uint8_t>> back_pressure_messages = generateFixedMessages(64, ONE_KB_MESSAGE_SIZE);
-        persistent_publication.offer(back_pressure_messages);
+        int64_t *over_runs = aeron_counters_reader_addr(
+            aeron_counters_reader(aeron.aeron()), AERON_SYSTEM_COUNTER_ID_FLOW_CONTROL_OVER_RUNS);
+        const int64_t initial_over_runs = aeron_counter_get_acquire(over_runs);
 
+        std::vector<std::vector<uint8_t>> back_pressure_messages;
         size_t fast_count = 0;
-        executeUntil(
-            "fast sub drains",
+        for (int i = 0; i < 3; i++)
+        {
+            const std::vector<std::vector<uint8_t>> batch = generateFixedMessages(32, ONE_KB_MESSAGE_SIZE);
+            persistent_publication.offer(batch);
+            back_pressure_messages.insert(back_pressure_messages.end(), batch.begin(), batch.end());
+
+            executeUntil(
+                "fast sub drains batch",
+                [&]
+                {
+                    return aeron_subscription_poll(
+                        fast_subscription,
+                        [](void *clientd, const uint8_t *, size_t, aeron_header_t *)
+                        {
+                            (*static_cast<size_t *>(clientd))++;
+                        },
+                        &fast_count,
+                        1);
+                },
+                [&] { return fast_count == back_pressure_messages.size(); });
+        }
+
+        waitUntil(
+            "live image is over-run",
             [&]
             {
-                return aeron_subscription_poll(
-                    fast_subscription,
-                    [](void *clientd, const uint8_t *, size_t, aeron_header_t *)
-                    {
-                        (*static_cast<size_t *>(clientd))++;
-                    },
-                    &fast_count,
-                    1);
-            },
-            [&] { return fast_count == back_pressure_messages.size(); });
+                return aeron_counter_get_acquire(over_runs) > initial_over_runs;
+            });
 
         executeUntil(
             "drops to replaying",
@@ -1937,6 +2019,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldAssembleMessages)
         [&] { return handler.messageCount() == 2; });
 
     ASSERT_EQ((std::vector<std::vector<uint8_t>>{{ payload0, payload1 }}), handler.messages());
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 struct ReplayChannelAndStream
@@ -2217,6 +2301,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldErrorIfRecordingStreamDoesN
 
     ASSERT_EQ(1, listener.error_count);
     ASSERT_NE(std::string::npos, listener.last_error_message.find("stream"));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldErrorIfLiveStreamPositionGoesBackwards)
@@ -2373,6 +2459,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldErrorIfStartPositionIsAfter
 
     ASSERT_EQ(1, listener.error_count);
     ASSERT_NE(std::string::npos, listener.last_error_message.find("position"));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldFailIfLiveChannelIsInvalid)
@@ -2406,6 +2494,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldFailIfLiveChannelIsInvalid)
         poller,
         hasFailed(persistent_subscription));
     EXPECT_THAT(aeron_errmsg(), testing::HasSubstr("failed to add live subscription"));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 
     ps_guard.release();
     EXPECT_EQ(0, aeron_archive_persistent_subscription_close(persistent_subscription)) << aeron_errmsg();
@@ -2510,6 +2600,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, canStartAtRecordingStopPositionWh
         [&] { return handler.messages().size() == liveMessages.size(); });
 
     ASSERT_EQ(0, listener.error_count);
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 
     ps_guard.release();
     ASSERT_EQ(0, aeron_archive_persistent_subscription_close(persistent_subscription)) << aeron_errmsg();
@@ -3015,6 +3107,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldErrorIfStartPositionIsAfter
         hasFailed(persistent_subscription));
 
     ASSERT_EQ(1, listener.error_count);
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 // Verifies that a persistent subscription can start from live when the recording has been stopped.
@@ -3061,6 +3155,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, canStartFromLiveWhenRecordingHasS
     executeUntil("receives live messages", poller,
         [&] { return handler.messageCount() == second_batch.size(); });
     ASSERT_EQ(second_batch, handler.messages());
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 // Verifies that a persistent subscription replays a stopped recording, waits for the live
@@ -3741,6 +3837,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldCloseCleanlyDuringReplay)
 
     ASSERT_TRUE(aeron_archive_persistent_subscription_is_replaying(persistent_subscription));
     ASSERT_LT(handler.messageCount(), messages.size());
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldCloseCleanlyDuringAwaitArchiveConnection)
@@ -3765,6 +3863,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldCloseCleanlyDuringAwaitArch
     PersistentSubscriptionGuard ps_guard(persistent_subscription);
 
     // Close immediately without polling
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 TEST_F(AeronArchivePersistentSubscriptionTest, shouldStayOnReplayWhenLiveCannotConnect)
@@ -4040,10 +4140,11 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldRetryAndRecoverWhenLiveIsNo
     aeron_publication_constants_t constants;
     aeron_exclusive_publication_constants(exclusive_publication, &constants);
     aeron_counters_reader_t *counters_reader = aeron_counters_reader(aeron.aeron());
+    int64_t archive_id = aeron_archive_get_archive_id(recording_archive);
     int32_t rec_pos_id;
     waitUntil("recording counter found",
         [&] { rec_pos_id = aeron_archive_recording_pos_find_counter_id_by_session_id(
-            counters_reader, constants.session_id);
+            counters_reader, constants.session_id, archive_id);
             return rec_pos_id != AERON_NULL_COUNTER_ID; });
     int64_t recording_id = aeron_archive_recording_pos_get_recording_id(counters_reader, rec_pos_id);
 
@@ -4181,6 +4282,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldCloseContextWhenClosingSubs
     ASSERT_EQ(0, aeron_archive_persistent_subscription_create(&persistent_subscription, context)) << aeron_errmsg();
     context_guard.release();
     PersistentSubscriptionGuard ps_guard(persistent_subscription);
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 
     // Close the persistent subscription
     ps_guard.release();
@@ -4378,6 +4481,8 @@ TEST_F(AeronArchivePersistentSubscriptionTest, shouldReplayAndSwitchToLiveWithUn
     std::vector<std::vector<uint8_t>> all_messages = messages;
     all_messages.insert(all_messages.end(), live_messages.begin(), live_messages.end());
     ASSERT_TRUE(MessagesEq(all_messages, handler.messages()));
+
+    aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 }
 
 class AeronArchivePersistentSubscriptionAllReplayChannelTypesTest

@@ -60,6 +60,7 @@ import static io.aeron.driver.media.SendChannelEndpoint.DESTINATION_TIMEOUT;
 import static io.aeron.driver.media.UdpChannelTransport.onSendError;
 import static io.aeron.driver.status.SystemCounterDescriptor.ERROR_FRAMES_RECEIVED;
 import static io.aeron.driver.status.SystemCounterDescriptor.NAK_MESSAGES_RECEIVED;
+import static io.aeron.driver.status.SystemCounterDescriptor.SHORT_SENDS;
 import static io.aeron.driver.status.SystemCounterDescriptor.STATUS_MESSAGES_RECEIVED;
 import static io.aeron.driver.status.SystemCounterDescriptor.STATUS_MESSAGES_REJECTED;
 import static io.aeron.protocol.StatusMessageFlyweight.SEND_SETUP_FLAG;
@@ -85,6 +86,7 @@ public class SendChannelEndpoint extends UdpChannelTransport
     private final AtomicCounter nakMessagesReceived;
     private final AtomicCounter statusIndicator;
     private final AtomicCounter errorMessagesReceived;
+    private final AtomicCounter shortSends;
     private final boolean isChannelSendTimestampEnabled;
     private final EpochNanoClock sendTimestampClock;
     private final UnsafeBuffer sendTimestampBuffer = new UnsafeBuffer();
@@ -113,6 +115,7 @@ public class SendChannelEndpoint extends UdpChannelTransport
         statusMessagesReceived = context.systemCounters().get(STATUS_MESSAGES_RECEIVED);
         statusMessagesRejected = context.systemCounters().get(STATUS_MESSAGES_REJECTED);
         errorMessagesReceived = context.systemCounters().get(ERROR_FRAMES_RECEIVED);
+        shortSends = context.systemCounters().get(SHORT_SENDS);
         this.statusIndicator = statusIndicator;
 
         MultiSndDestination multiSndDestination = null;
@@ -299,6 +302,11 @@ public class SendChannelEndpoint extends UdpChannelTransport
                     if (sendDatagramChannel.isConnected())
                     {
                         bytesSent = sendDatagramChannel.write(buffer);
+                        if (bytesToSend != bytesSent)
+                        {
+                            incrementShortSends();
+                            return 0;
+                        }
                     }
                 }
                 catch (final PortUnreachableException ignore)
@@ -339,8 +347,14 @@ public class SendChannelEndpoint extends UdpChannelTransport
         {
             try
             {
+                final int bytesToSend = buffer.remaining();
                 sendHook(buffer, endpointAddress);
                 bytesSent = sendDatagramChannel.send(buffer, endpointAddress);
+                if (bytesToSend != bytesSent)
+                {
+                    incrementShortSends();
+                    return 0;
+                }
             }
             catch (final PortUnreachableException ignore)
             {
@@ -702,6 +716,11 @@ public class SendChannelEndpoint extends UdpChannelTransport
     {
         return udpChannel.matchesTag(super.udpChannel, null, connectAddress);
     }
+
+    final void incrementShortSends()
+    {
+        shortSends.increment();
+    }
 }
 
 abstract class MultiSndDestinationLhsPadding
@@ -791,6 +810,11 @@ abstract class MultiSndDestination extends MultiSndDestinationRhsPadding
                 buffer.position(position);
                 channelEndpoint.sendHook(buffer, destination);
                 bytesSent = datagramChannel.send(buffer, destination);
+                if (bytesToSend != bytesSent)
+                {
+                    channelEndpoint.incrementShortSends();
+                    return 0;
+                }
             }
         }
         catch (final PortUnreachableException ignore)
@@ -817,6 +841,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         super(nanoClock, errorHandler);
     }
 
+    @Override
     void onStatusMessage(final StatusMessageFlyweight msg, final InetSocketAddress address)
     {
         final long receiverId = msg.receiverId();
@@ -838,6 +863,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         }
     }
 
+    @Override
     int send(
         final DatagramChannel channel,
         final ByteBuffer buffer,
@@ -861,9 +887,9 @@ class ManualSndMultiDestination extends MultiSndDestination
 
             final int bytesSent = send(
                 channel, buffer, channelEndpoint, bytesToSend, position, destination.address, errorHandler);
-            if (bytesSent < bytesToSend)
+            if (0 == bytesSent)
             {
-                result = bytesSent;
+                result = 0;
             }
         }
 
@@ -873,15 +899,16 @@ class ManualSndMultiDestination extends MultiSndDestination
 
             final int bytesSent = send(
                 channel, buffer, channelEndpoint, bytesToSend, position, destination.address, errorHandler);
-            if (bytesSent < bytesToSend)
+            if (0 == bytesSent)
             {
-                result = bytesSent;
+                result = 0;
             }
         }
 
-        return result;
+        return result * length;
     }
 
+    @Override
     void addDestination(final ChannelUri channelUri, final InetSocketAddress address, final long registrationId)
     {
         final Destination destination = new Destination(
@@ -890,6 +917,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         destinationsCounter.setRelease(destinations.length);
     }
 
+    @Override
     void removeDestination(final ChannelUri channelUri, final InetSocketAddress address)
     {
         boolean found = false;
@@ -920,6 +948,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         destinationsCounter.setRelease(destinations.length);
     }
 
+    @Override
     void removeDestination(final long destinationRegistrationId)
     {
         boolean found = false;
@@ -950,6 +979,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         destinationsCounter.setRelease(destinations.length);
     }
 
+    @Override
     void checkForReResolution(
         final SendChannelEndpoint channelEndpoint, final long nowNs, final DriverConductorProxy conductorProxy)
     {
@@ -963,6 +993,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         }
     }
 
+    @Override
     void updateDestination(final String endpoint, final InetSocketAddress newAddress)
     {
         for (final Destination destination : destinations)
@@ -975,6 +1006,7 @@ class ManualSndMultiDestination extends MultiSndDestination
         }
     }
 
+    @Override
     public long findRegistrationId(final ErrorFlyweight msg, final InetSocketAddress address)
     {
         for (final Destination destination : destinations)
@@ -996,6 +1028,7 @@ class DynamicSndMultiDestination extends MultiSndDestination
         super(nanoClock, errorHandler);
     }
 
+    @Override
     void onStatusMessage(final StatusMessageFlyweight msg, final InetSocketAddress address)
     {
         final long receiverId = msg.receiverId();
@@ -1018,6 +1051,7 @@ class DynamicSndMultiDestination extends MultiSndDestination
         }
     }
 
+    @Override
     int send(
         final DatagramChannel channel,
         final ByteBuffer buffer,
@@ -1046,9 +1080,9 @@ class DynamicSndMultiDestination extends MultiSndDestination
             {
                 final int bytesSent = send(
                     channel, buffer, channelEndpoint, bytesToSend, position, destination.address, errorHandler);
-                if (bytesSent < bytesToSend)
+                if (0 == bytesSent)
                 {
-                    result = bytesSent;
+                    result = 0;
                 }
             }
             else
@@ -1065,9 +1099,9 @@ class DynamicSndMultiDestination extends MultiSndDestination
             {
                 final int bytesSent = send(
                     channel, buffer, channelEndpoint, bytesToSend, position, destination.address, errorHandler);
-                if (bytesSent < bytesToSend)
+                if (0 == bytesSent)
                 {
-                    result = bytesSent;
+                    result = 0;
                 }
             }
             else
@@ -1081,7 +1115,7 @@ class DynamicSndMultiDestination extends MultiSndDestination
             removeInactiveDestinations(nowNs);
         }
 
-        return result;
+        return result * (length - inactiveDestinationCount);
     }
 
     private void add(final Destination destination)

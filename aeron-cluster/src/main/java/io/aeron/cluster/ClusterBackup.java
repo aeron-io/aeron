@@ -828,6 +828,7 @@ public final class ClusterBackup implements AutoCloseable
          *
          * @return a shallow copy of the object.
          */
+        @Override
         public Context clone()
         {
             try
@@ -901,7 +902,8 @@ public final class ClusterBackup implements AutoCloseable
             if (null == markFile)
             {
                 final int filePageSize = null != aeron ? aeron.context().filePageSize() :
-                    driverFilePageSize(new File(aeronDirectoryName), epochClock, new CommonContext().driverTimeoutMs());
+                    driverFilePageSize(
+                        new File(aeronDirectoryName), epochClock, new CommonContext(properties).driverTimeoutMs());
                 markFile = new ClusterMarkFile(
                     new File(markFileDir, ClusterMarkFile.FILENAME),
                     ClusterComponentType.BACKUP,

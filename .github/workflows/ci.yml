@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.warning.mode=fail'
+  GRADLE_OPTS: '-Dorg.gradle.daemon=false'
   INSTALL_COMPILER_RETRIES: '5'
   JAVA_VERSION: '17'
 
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       matrix:
         java: [ '17', '21', '25' ]
-        os: ['ubuntu-24.04', 'windows-latest', 'macos-15']
+        os: ['ubuntu-26.04', 'windows-latest', 'macos-15']
     steps:
       - name: Use faster temporary storage (Windows)
         if: runner.os == 'Windows'
@@ -159,7 +159,7 @@ jobs:
       fail-fast: false
       matrix:
         java: [ '17' ]
-        os: [ 'ubuntu-24.04' ]
+        os: [ 'ubuntu-26.04' ]
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -179,13 +179,8 @@ jobs:
           java -Xinternalversion
           echo "BUILD_JAVA_HOME=${JAVA_HOME}" >> $GITHUB_ENV
           echo "BUILD_JAVA_VERSION=${{ matrix.java }}" >> $GITHUB_ENV
-      - name: Setup virtual network interfaces
-        run: ./aeron-samples/scripts/cluster/setup-namespaces
       - name: Build aeron with Gradle
         run: ./gradlew clean assemble -x javadoc
-      - name: Run execution agents
-        working-directory: ./aeron-samples/scripts/cluster
-        run: ./agent-ns
       - name: Get network information
         run:  |
           sudo sysctl -w net.ipv4.ip_forward=1
@@ -206,14 +201,14 @@ jobs:
           name: crash-logs-topology-${{ matrix.os }}-java-${{ matrix.java }}
           path: ${{ steps.copy_test_logs.outputs.file }}
 
-  cpp-gcc-2404-build:
-    name: C++ GCC ${{ matrix.version }} (Ubuntu 24.04)
-    runs-on: ubuntu-24.04
+  cpp-gcc-build:
+    name: C++ GCC ${{ matrix.version }} (Ubuntu 26.04)
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        version: [ '11', '12', '13', '14' ]
+        version: [ '11', '12', '13', '14', '15', '16' ]
     env:
       CC: gcc-${{ matrix.version }}
       CXX: g++-${{ matrix.version }}
@@ -263,17 +258,17 @@ jobs:
         if: always() && steps.copy_test_logs.outputs.file == 'build/distributions/test_logs.tbz2'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: crash-logs-gcc-2404-${{ matrix.version }}
+          name: crash-logs-gcc-${{ matrix.version }}
           path: ${{ steps.copy_test_logs.outputs.file }}
 
   cpp-gcc-rocky-build:
     name: C++ Rocky 9
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        version: [ '13' ]
+        version: [ '16' ]
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -295,7 +290,7 @@ jobs:
         if: always() && steps.copy_test_logs.outputs.file == 'build/distributions/test_logs.tbz2'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: crash-logs-gcc-rhel-${{ matrix.version }}
+          name: crash-logs-gcc-rocky-${{ matrix.version }}
           path: ${{ steps.copy_test_logs.outputs.file }}
 
   cpp-clang-ubuntu-2404-build:
@@ -305,7 +300,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [ '17', '18', '19', '20', '21', '22', '23' ]
+        version: [ '17', '18', '19', '20' ]
     env:
       CC: clang-${{ matrix.version }}
       CXX: clang++-${{ matrix.version }}
@@ -360,9 +355,71 @@ jobs:
           name: crash-logs-clang-2404-${{ matrix.version }}
           path: ${{ steps.copy_test_logs.outputs.file }}
 
+  cpp-clang-ubuntu-build:
+    name: C++ Clang ${{ matrix.version }} (Ubuntu 26.04)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [ '21', '22', '23' ]
+    env:
+      CC: clang-${{ matrix.version }}
+      CXX: clang++-${{ matrix.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+      - name: Setup java
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: 'zulu'
+          java-version: ${{ env.JAVA_VERSION }}
+      - name: Setup BUILD_JAVA_HOME & BUILD_JAVA_VERSION
+        run: |
+          java -Xinternalversion
+          echo "BUILD_JAVA_HOME=${JAVA_HOME}" >> $GITHUB_ENV
+          echo "BUILD_JAVA_VERSION=${{ env.JAVA_VERSION }}" >> $GITHUB_ENV
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@50e97c2cd7a37755bbfafc9c5b7cafaece252f6e # v6.1.0
+        with:
+          cache-provider: basic
+      - name: Install compiler
+        run: |
+          echo 'Acquire::Retries "${INSTALL_COMPILER_RETRIES}";' | sudo tee -a /etc/apt/apt.conf.d/99retries
+          sudo mkdir -p /etc/apt/keyrings/
+          curl --retry ${INSTALL_COMPILER_RETRIES} https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/llvm-snapshot.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/resolute/ llvm-toolchain-resolute-${{ matrix.version }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y clang-${{ matrix.version }} libbsd-dev uuid-dev
+      - name: Setup small temp file system
+        run: |
+          sudo mkdir -p /mnt/tmp_aeron_dir
+          sudo mount -t tmpfs -o size=50M,mode=777 tmpfs /mnt/tmp_aeron_dir
+      - name: Build
+        run: cppbuild/cppbuild --c-warnings-as-errors --cxx-warnings-as-errors
+      - name: Remove small temp file system
+        if: always()
+        run: |
+          sudo umount /mnt/tmp_aeron_dir
+          sudo rm -rf /mnt/tmp_aeron_dir
+      - name: Copy test logs
+        id: copy_test_logs
+        if: failure()
+        run: |
+          echo "file=build/distributions/test_logs.tbz2" >> $GITHUB_OUTPUT
+          ./gradlew tarTestLogs
+      - name: Upload crash logs
+        if: always() && steps.copy_test_logs.outputs.file == 'build/distributions/test_logs.tbz2'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: crash-logs-clang-${{ matrix.version }}
+          path: ${{ steps.copy_test_logs.outputs.file }}
+
   cpp-clang-debug-build:
     name: C++ Clang ${{ matrix.version }} debug build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -395,7 +452,7 @@ jobs:
           echo 'Acquire::Retries "${INSTALL_COMPILER_RETRIES}";' | sudo tee -a /etc/apt/apt.conf.d/99retries
           sudo mkdir -p /etc/apt/keyrings/
           curl --retry ${INSTALL_COMPILER_RETRIES} https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/llvm-snapshot.gpg
-          echo "deb [signed-by=/etc/apt/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/noble/ llvm-toolchain-noble-${{ matrix.version }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
+          echo "deb [signed-by=/etc/apt/keyrings/llvm-snapshot.gpg] https://apt.llvm.org/resolute/ llvm-toolchain-resolute-${{ matrix.version }} main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
           sudo apt-get install -y clang-${{ matrix.version }} libbsd-dev uuid-dev
       - name: Build

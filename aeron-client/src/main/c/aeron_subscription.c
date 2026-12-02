@@ -363,13 +363,7 @@ int aeron_subscription_image_retain(aeron_subscription_t *subscription, aeron_im
         return -1;
     }
 
-    aeron_image_list_t *volatile image_list;
-    AERON_GET_ACQUIRE(image_list, subscription->conductor_fields.image_lists_head.next_list);
-
-    if (-1 != aeron_subscription_find_image_index(image_list, image))
-    {
-        aeron_image_incr_refcnt(image);
-    }
+    aeron_image_incr_refcnt(image);
 
     return 0;
 }
@@ -386,13 +380,7 @@ int aeron_subscription_image_release(aeron_subscription_t *subscription, aeron_i
         return -1;
     }
 
-    aeron_image_list_t *volatile image_list;
-    AERON_GET_ACQUIRE(image_list, subscription->conductor_fields.image_lists_head.next_list);
-
-    if (-1 != aeron_subscription_find_image_index(image_list, image))
-    {
-        aeron_image_decr_refcnt(image);
-    }
+    aeron_image_decr_refcnt(image);
 
     return 0;
 }
@@ -714,8 +702,11 @@ int aeron_subscription_try_resolve_channel_endpoint_port(
         }
         else
         {
-            strcpy(uri, subscription->channel);
-            result = (int)strlen(subscription->channel);
+            size_t channel_len = strlen(subscription->channel);
+            size_t to_copy = channel_len < uri_len - 1 ? channel_len : uri_len - 1;
+            memcpy(uri, subscription->channel, to_copy);
+            uri[to_copy] = '\0';
+            result = (int)channel_len;
         }
     }
 

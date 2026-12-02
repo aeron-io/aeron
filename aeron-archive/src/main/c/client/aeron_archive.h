@@ -525,6 +525,14 @@ int aeron_archive_async_connect(aeron_archive_async_connect_t **async, aeron_arc
 int aeron_archive_async_connect_poll(aeron_archive_t **aeron_archive, aeron_archive_async_connect_t *async);
 
 /**
+ * Close and delete aeron_archive_async_connect_t struct.
+ *
+ * @param async to close and delete
+ * @return 0 for success and -1 for error.
+ */
+int aeron_archive_async_connect_close(aeron_archive_async_connect_t *async);
+
+/**
  * Connect to an Aeron Archive.
  *
  * @param aeron_archive aeron_archive_t that will be created/initialized upon successful connection
@@ -1197,20 +1205,24 @@ int64_t aeron_archive_segment_file_base_position(
 /**
  * Find the active counter id for a stream based on the recording id.
  *
- * @param counters_reader an aeron_counters_reader_t to search within
- * @param recording_id the recording id of an active recording
- * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID
+ * @param counters_reader an aeron_counters_reader_t to search within.
+ * @param recording_id    the recording id of an active recording.
+ * @param archive_id      the archive id of an active recording.
+ * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID. Never sets any errors.
  */
-int32_t aeron_archive_recording_pos_find_counter_id_by_recording_id(aeron_counters_reader_t *counters_reader, int64_t recording_id);
+int32_t aeron_archive_recording_pos_find_counter_id_by_recording_id(
+    aeron_counters_reader_t *counters_reader, int64_t recording_id, int64_t archive_id);
 
 /**
  * Find the active counter id for a stream based on the session id.
  *
- * @param counters_reader an aeron_counters_reader_t to search within
- * @param session_id the session id of an active recording
- * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID
+ * @param counters_reader an aeron_counters_reader_t to search within.
+ * @param session_id      the session id of an active recording.
+ * @param archive_id      the archive id to match on.
+ * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID. Never sets any errors.
  */
-int32_t aeron_archive_recording_pos_find_counter_id_by_session_id(aeron_counters_reader_t *counters_reader, int32_t session_id);
+int32_t aeron_archive_recording_pos_find_counter_id_by_session_id(
+    aeron_counters_reader_t *counters_reader, int32_t session_id, int64_t archive_id);
 
 /**
  * Get the recording id for a given counter id.
@@ -1232,7 +1244,7 @@ int64_t aeron_archive_recording_pos_get_recording_id(aeron_counters_reader_t *co
  * @param len_p a pointer to a size_t that initially indicates the length of the dst buffer.  After the function return successfully, len_p will be set to the length of the source identity string in dst
  * @return 0 for success, -1 for failure
  */
-int aeron_archive_recording_pos_get_source_identity(aeron_counters_reader_t *counters_reader, int32_t counter_id, const char *dst, size_t *len_p);
+int aeron_archive_recording_pos_get_source_identity(aeron_counters_reader_t *counters_reader, int32_t counter_id, char *dst, size_t *len_p);
 
 /**
  * Is the recording counter still active?

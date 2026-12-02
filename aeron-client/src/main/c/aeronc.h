@@ -34,6 +34,9 @@ extern "C"
 #define AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT (1002)
 #define AERON_CLIENT_ERROR_BUFFER_FULL (1003)
 #define AERON_CLIENT_ERROR_DRIVER_BUFFER_FULL (1004)
+#define AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE (1005)
+#define AERON_CLIENT_ERROR_BROADCAST_RECEIVER_ILLEGAL_STATE (1006)
+
 #define AERON_CLIENT_MAX_LOCAL_ADDRESS_STR_LEN (64)
 
 #define AERON_RESPONSE_ADDRESS_TYPE_IPV4 (0x1)
@@ -2202,7 +2205,7 @@ bool aeron_image_is_end_of_stream(aeron_image_t *image);
  * INT64_MAX until the stream ends and EOS is set.
  *
  * @param image to check.
- * @return position the stream reached when EOS was received from the publisher.
+ * @return position the stream reached when EOS was received from the publisher. Or -1 for error.
  */
 int64_t aeron_image_end_of_stream_position(aeron_image_t *image);
 

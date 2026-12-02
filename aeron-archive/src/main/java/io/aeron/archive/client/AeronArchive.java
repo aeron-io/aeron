@@ -218,6 +218,7 @@ public final class AeronArchive implements AutoCloseable
      * Notify the archive that this control session is closed, so it can promptly release resources then close the
      * local resources associated with the client.
      */
+    @Override
     public void close()
     {
         lock.lock();
@@ -455,6 +456,7 @@ public final class AeronArchive implements AutoCloseable
         try
         {
             ensureConnected();
+            context.runInvokers();
 
             final ControlResponsePoller poller = controlResponsePoller;
             if (!poller.subscription().isConnected())
@@ -500,6 +502,7 @@ public final class AeronArchive implements AutoCloseable
         try
         {
             ensureConnected();
+            context.runInvokers();
 
             final ControlResponsePoller poller = controlResponsePoller;
             if (!poller.subscription().isConnected())
@@ -559,6 +562,7 @@ public final class AeronArchive implements AutoCloseable
         try
         {
             ensureConnected();
+            context.runInvokers();
 
             final ControlResponsePoller poller = controlResponsePoller;
             if (poller.poll() != 0 && poller.isPollComplete())
@@ -3311,6 +3315,7 @@ public final class AeronArchive implements AutoCloseable
          *
          * @return a shallow copy of the object.
          */
+        @Override
         public Context clone()
         {
             try
@@ -4098,6 +4103,7 @@ public final class AeronArchive implements AutoCloseable
         /**
          * Close any allocated resources.
          */
+        @Override
         public void close()
         {
             if (State.DONE != state)
@@ -4575,22 +4581,14 @@ public final class AeronArchive implements AutoCloseable
 
             final long deadlineNs = aeron.context().nanoClock().nanoTime() + context.messageTimeoutNs();
 
-            while (!publication.isConnected())
+            while (publication.availableWindow() <= 0)
             {
-                checkDeadline(
-                    idleStrategy,
-                    aeron.context().nanoClock(),
-                    deadlineNs,
-                    "timed out waiting to establish replay connection");
-            }
+                if (deadlineNs <= nanoClock.nanoTime())
+                {
+                    throw new ArchiveException("timed out waiting to establish replay connection");
+                }
 
-            while (0 == publication.positionLimit())
-            {
-                checkDeadline(
-                    idleStrategy,
-                    aeron.context().nanoClock(),
-                    deadlineNs,
-                    "timed out waiting for replay connection to have available publication limit");
+                idleStrategy.idle(context.runInvokers());
             }
 
             if (!responseArchiveProxy.replay(
@@ -4601,19 +4599,5 @@ public final class AeronArchive implements AutoCloseable
 
             return pollForResponse(lastCorrelationId);
         }
-    }
-
-    private static void checkDeadline(
-        final IdleStrategy idleStrategy,
-        final NanoClock nanoClock,
-        final long deadlineNs,
-        final String msg)
-    {
-        if (deadlineNs <= nanoClock.nanoTime())
-        {
-            throw new ArchiveException(msg);
-        }
-
-        idleStrategy.idle();
     }
 }

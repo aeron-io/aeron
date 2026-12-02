@@ -25,7 +25,7 @@ env:
 jobs:
   analyze:
     name: Analyze
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       actions: read
       contents: read
@@ -63,6 +63,7 @@ jobs:
           languages: ${{ matrix.language }}
           config-file: ./.github/codeql/codeql-config.yml
           packs: "codeql/${{ matrix.language }}-queries:AlertSuppression.ql"
+          trap-caching: false
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
@@ -82,8 +83,6 @@ jobs:
           patterns: |
             -**/thirdparty/**
             -**/generated/**
-            -**/generated-src/**
-            -**/generated-test/**
             -**/_deps/**
             -**/aeron-samples/**:java/uncaught-number-format-exception
             -**/*Test.java:java/uncaught-number-format-exception
@@ -99,19 +98,20 @@ jobs:
           sarif_file: sarif-results/${{ matrix.language }}.sarif
           wait-for-processing: true
 
-      # optional: for debugging the uploaded sarif
-      - name: Upload loc as a Build Artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: sarif-results-${{ matrix.language }}
-          path: sarif-results
-          retention-days: 1
-
       - name: Dismiss alerts
         if: github.ref == 'refs/heads/master'
-        uses: advanced-security/dismiss-alerts@046d6b48d2e43cf563f96f67332c47c432eff83e # v2.0.2
+        uses: advanced-security/dismiss-alerts@a18f986bdb40edba0dd7a74382c15d4a3d50a1c8 # v2.0.3
         with:
           sarif-id: ${{ steps.upload.outputs.sarif-id }}
           sarif-file: sarif-results/${{ matrix.language }}.sarif
         env:
           GITHUB_TOKEN: ${{ github.token }}
+
+      # optional: for debugging the uploaded sarif
+      - name: Upload loc as a Build Artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sarif-results-${{ matrix.language }}
+          path: sarif-results
+          retention-days: 1

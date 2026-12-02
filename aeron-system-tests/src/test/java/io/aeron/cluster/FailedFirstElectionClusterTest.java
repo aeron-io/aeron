@@ -31,6 +31,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import static io.aeron.test.cluster.TestCluster.aCluster;
+import static io.aeron.test.cluster.TestCluster.awaitElectionClosed;
 
 @SlowTest
 @ExtendWith({ EventLogExtension.class, InterruptingTestCallback.class })
@@ -98,11 +99,10 @@ class FailedFirstElectionClusterTest
 
             cluster.stopNode(oldLeader);
             cluster.startStaticNode(oldLeader.index(), false);
-            cluster.awaitLeader();
+            cluster.awaitLeader(oldLeader.index());
         }
 
-        cluster.startStaticNode(2, true);
-        cluster.awaitLeader();
+        awaitElectionClosed(cluster.startStaticNode(2, true));
 
         cluster.connectClient();
         cluster.sendMessages(messageCount);

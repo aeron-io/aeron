@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+#if defined(__linux__)
+#define _BSD_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include <inttypes.h>
 #include "aeron_publication_image.h"
 #include "aeron_driver_receiver_proxy.h"
@@ -186,9 +191,6 @@ int aeron_publication_image_create(
     aeron_driver_context_t *context = conductor->context;
 
     aeron_publication_image_t *_image = NULL;
-    const uint64_t log_length = aeron_logbuffer_compute_log_length(
-        (uint64_t)term_buffer_length, context->file_page_size);
-
     *image = NULL;
 
     if (aeron_alloc((void **)&_image, sizeof(aeron_publication_image_t)) < 0)
@@ -214,10 +216,6 @@ int aeron_publication_image_create(
         AERON_APPEND_ERR("%s", "Could not init publication image loss detector");
         goto error;
     }
-
-    _image->mapped_bytes_counter = aeron_system_counter_addr(
-        system_counters, AERON_SYSTEM_COUNTER_BYTES_CURRENTLY_MAPPED);
-    aeron_counter_get_and_add_release(_image->mapped_bytes_counter, (int64_t) log_length);
 
     _image->log.untethered_subscription_state_change = context->log.untethered_subscription_on_state_change;
     _image->log.publication_image_revoke = context->log.publication_image_revoke;
@@ -348,8 +346,6 @@ int aeron_publication_image_create(
         system_counters, AERON_SYSTEM_COUNTER_FLOW_CONTROL_UNDER_RUNS);
     _image->flow_control_over_runs_counter = aeron_system_counter_addr(
         system_counters, AERON_SYSTEM_COUNTER_FLOW_CONTROL_OVER_RUNS);
-    _image->status_messages_sent_counter = aeron_system_counter_addr(
-        system_counters, AERON_SYSTEM_COUNTER_STATUS_MESSAGES_SENT);
     _image->nak_messages_sent_counter = aeron_system_counter_addr(
         system_counters, AERON_SYSTEM_COUNTER_NAK_MESSAGES_SENT);
     _image->loss_gap_fills_counter = aeron_system_counter_addr(
@@ -676,7 +672,7 @@ int32_t aeron_publication_image_validate_packet(
     do
     {
         aeron_data_header_t *frame = (aeron_data_header_t *)(buffer + offset);
-        if (frame->frame_header.frame_length <= 0)
+        if (frame->frame_header.frame_length < (int32_t)AERON_DATA_HEADER_LENGTH)
         {
             break;
         }
@@ -907,28 +903,18 @@ int aeron_publication_image_send_pending_status_message(aeron_publication_image_
 
             if (aeron_publication_image_connection_is_alive(connection, now_ns))
             {
-                int send_response_setup_result = aeron_receive_channel_endpoint_send_response_setup(
+                if (0 != aeron_receive_channel_endpoint_send_response_setup(
                     image->endpoint,
                     connection->destination,
                     connection->control_addr,
                     image->stream_id,
                     image->session_id,
-                    response_session_id);
-
-                if (send_response_setup_result < 0)
+                    response_session_id))
                 {
-                    work_count = send_response_setup_result;
-                    break;
+                    work_count++;
                 }
-
-                work_count++;
             }
         }
-    }
-
-    if (work_count < 0)
-    {
-        return work_count;
     }
 
     if (change_number != image->last_sm_change_number || has_sm_timed_out)
@@ -956,7 +942,7 @@ int aeron_publication_image_send_pending_status_message(aeron_publication_image_
 
                 if (aeron_publication_image_connection_is_alive(connection, now_ns))
                 {
-                    int send_sm_result = aeron_receive_channel_endpoint_send_sm(
+                    if (0 != aeron_receive_channel_endpoint_send_sm(
                         image->endpoint,
                         connection->destination,
                         connection->control_addr,
@@ -965,17 +951,10 @@ int aeron_publication_image_send_pending_status_message(aeron_publication_image_
                         term_id,
                         term_offset,
                         receiver_window_length,
-                        flags);
-
-                    if (send_sm_result < 0)
+                        flags))
                     {
-                        AERON_APPEND_ERR("%s", "");
-                        work_count = send_sm_result;
-                        break;
+                        work_count++;
                     }
-
-                    work_count++;
-                    aeron_counter_increment_release(image->status_messages_sent_counter);
                 }
             }
 
@@ -1031,7 +1010,7 @@ int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image)
 
                     if (aeron_publication_image_connection_is_alive(connection, now_ns))
                     {
-                        int send_nak_result = aeron_receive_channel_endpoint_send_nak(
+                        if (0 != aeron_receive_channel_endpoint_send_nak(
                             image->endpoint,
                             connection->destination,
                             connection->control_addr,
@@ -1039,17 +1018,12 @@ int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image)
                             image->session_id,
                             term_id,
                             term_offset,
-                            (int32_t)length);
-
-                        if (send_nak_result < 0)
+                            (int32_t)length))
                         {
-                            work_count = send_nak_result;
-                            break;
+                            work_count++;
+                            aeron_counter_increment_release(image->nak_messages_sent_counter);
+                            aeron_counter_increment_release(image->rcv_naks_sent.value_addr);
                         }
-
-                        work_count++;
-                        aeron_counter_increment_release(image->nak_messages_sent_counter);
-                        aeron_counter_increment_release(image->rcv_naks_sent.value_addr);
                     }
                 }
             }
@@ -1063,7 +1037,7 @@ int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image)
                     aeron_counter_increment_release(image->loss_gap_fills_counter);
                 }
 
-                work_count = 1;
+                work_count++;
             }
 
             image->last_loss_change_number = change_number;
@@ -1163,7 +1137,7 @@ int aeron_publication_image_remove_destination(aeron_publication_image_t *image,
 }
 
 void aeron_publication_image_check_untethered_subscriptions(
-    aeron_driver_conductor_t *conductor, aeron_publication_image_t *image, int64_t now_ns)
+    aeron_driver_conductor_t *conductor, aeron_publication_image_t *image, int64_t now_ns, bool allow_rejoin)
 {
     int64_t max_sub_pos = 0;
 
@@ -1225,7 +1199,7 @@ void aeron_publication_image_check_untethered_subscriptions(
                 case AERON_SUBSCRIPTION_TETHER_LINGER:
                     if (now_ns > (tetherable_position->time_of_last_update_ns + linger_timeout_ns))
                     {
-                        if (tetherable_position->is_rejoin)
+                        if (allow_rejoin && tetherable_position->is_rejoin)
                         {
                             aeron_driver_subscribable_state(
                                 subscribable,
@@ -1256,30 +1230,49 @@ void aeron_publication_image_check_untethered_subscriptions(
                     break;
 
                 case AERON_SUBSCRIPTION_TETHER_RESTING:
-                    if (now_ns > (tetherable_position->time_of_last_update_ns + resting_timeout_ns))
+                    if (allow_rejoin)
                     {
-                        int64_t join_position = aeron_publication_image_join_position(image);
-                        aeron_counter_set_release(tetherable_position->value_addr, join_position);
-                        aeron_driver_conductor_on_available_image(
-                            conductor,
-                            image->conductor_fields.managed_resource.registration_id,
-                            image->stream_id,
-                            image->session_id,
-                            image->log_file_name,
-                            image->log_file_name_length,
-                            tetherable_position->counter_id,
-                            tetherable_position->subscription_registration_id,
-                            image->source_identity,
-                            image->source_identity_length);
+                        if (now_ns > (tetherable_position->time_of_last_update_ns + resting_timeout_ns))
+                        {
+                            int64_t join_position = aeron_publication_image_join_position(image);
+                            aeron_counter_set_release(tetherable_position->value_addr, join_position);
+                            aeron_driver_conductor_on_available_image(
+                                conductor,
+                                image->conductor_fields.managed_resource.registration_id,
+                                image->stream_id,
+                                image->session_id,
+                                image->log_file_name,
+                                image->log_file_name_length,
+                                tetherable_position->counter_id,
+                                tetherable_position->subscription_registration_id,
+                                image->source_identity,
+                                image->source_identity_length);
 
+                            aeron_driver_subscribable_state(
+                                subscribable,
+                                tetherable_position,
+                                AERON_SUBSCRIPTION_TETHER_ACTIVE,
+                                now_ns,
+                                image->stream_id,
+                                image->session_id,
+                                image->log.untethered_subscription_state_change);
+                        }
+                    }
+                    else
+                    {
                         aeron_driver_subscribable_state(
                             subscribable,
                             tetherable_position,
-                            AERON_SUBSCRIPTION_TETHER_ACTIVE,
+                            AERON_SUBSCRIPTION_TETHER_CLOSED,
                             now_ns,
                             image->stream_id,
                             image->session_id,
                             image->log.untethered_subscription_state_change);
+
+                        if (0 == aeron_counters_manager_free(&conductor->counters_manager, tetherable_position->counter_id))
+                        {
+                            tetherable_position->counter_id = AERON_NULL_COUNTER_ID; // prevent double free
+                        }
                     }
                     break;
 
@@ -1308,7 +1301,7 @@ void aeron_publication_image_on_time_event(
             }
             else
             {
-                aeron_publication_image_check_untethered_subscriptions(conductor, image, now_ns);
+                aeron_publication_image_check_untethered_subscriptions(conductor, image, now_ns, true);
 
                 int64_t last_packet_timestamp_ns;
                 AERON_GET_ACQUIRE(last_packet_timestamp_ns, image->time_of_last_packet_ns);
@@ -1331,6 +1324,8 @@ void aeron_publication_image_on_time_event(
 
         case AERON_PUBLICATION_IMAGE_STATE_DRAINING:
         {
+            aeron_publication_image_check_untethered_subscriptions(conductor, image, now_ns, false);
+
             uint8_t is_publication_revoked;
 
             AERON_GET_ACQUIRE(is_publication_revoked, image->log_meta_data->is_publication_revoked);

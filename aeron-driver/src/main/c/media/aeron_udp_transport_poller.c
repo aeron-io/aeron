@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+#if defined(__linux__)
+#define _BSD_SOURCE
+#define _GNU_SOURCE
+#endif
+
 #include "util/aeron_platform.h"
 
 #if !defined(AERON_COMPILER_MSVC)
@@ -40,8 +45,11 @@ int aeron_udp_transport_poller_init(
     poller->transports.array = NULL;
     poller->transports.length = 0;
     poller->transports.capacity = 0;
+    poller->iteration_threshold = context->udp_channel_transport_poller_iteration_threshold;
+    poller->socket_poll_limit = context->udp_channel_transport_poller_socket_poll_limit;
 
 #if defined(HAVE_EPOLL)
+    poller->is_epoll_registered = false;
     if ((poller->fd = epoll_create1(0)) < 0)
     {
         AERON_SET_ERR(errno, "%s", "epoll_create1");
@@ -88,16 +96,27 @@ int aeron_udp_transport_poller_add(aeron_udp_transport_poller_t *poller, aeron_u
         }
     }
 
-    struct epoll_event event;
-
-    event.data.fd = transport->recv_fd;
-    event.data.ptr = transport;
-    event.events = EPOLLIN;
-    int result = epoll_ctl(poller->fd, EPOLL_CTL_ADD, transport->recv_fd, &event);
-    if (result < 0)
+    if (poller->is_epoll_registered || index + 1 > poller->iteration_threshold)
     {
-        AERON_SET_ERR(errno, "Failed to epoll_ctl(EPOLL_CTL_ADD), fd: %d", transport->recv_fd);
-        return -1;
+        struct epoll_event event;
+        event.events = EPOLLIN;
+        /* Crossing the threshold registers everything, not just this one. */
+        const size_t first = poller->is_epoll_registered ? index : 0;
+
+        for (size_t i = first; i <= index; i++)
+        {
+            aeron_udp_channel_transport_t *entry = poller->transports.array[i].transport;
+
+            event.data.fd = entry->recv_fd;
+            event.data.ptr = entry;
+            if (epoll_ctl(poller->fd, EPOLL_CTL_ADD, entry->recv_fd, &event) < 0)
+            {
+                AERON_SET_ERR(errno, "Failed to epoll_ctl(EPOLL_CTL_ADD), fd: %d", entry->recv_fd);
+                return -1;
+            }
+        }
+
+        poller->is_epoll_registered = true;
     }
 
 #elif defined(HAVE_POLL) || defined(HAVE_WSAPOLL)
@@ -152,16 +171,18 @@ int aeron_udp_transport_poller_remove(aeron_udp_transport_poller_t *poller, aero
             (size_t)index,
             (size_t)last_index);
 
-        struct epoll_event event;
-
-        event.data.fd = transport->recv_fd;
-        event.data.ptr = transport;
-        event.events = EPOLLIN;
-        int result = epoll_ctl(poller->fd, EPOLL_CTL_DEL, transport->recv_fd, &event);
-        if (result < 0)
+        if (poller->is_epoll_registered)
         {
-            AERON_SET_ERR(errno, "%s", "epoll_ctl(EPOLL_CTL_DEL)");
-            return -1;
+            struct epoll_event event;
+
+            event.events = EPOLLIN;
+            event.data.fd = transport->recv_fd;
+            event.data.ptr = transport;
+            if (epoll_ctl(poller->fd, EPOLL_CTL_DEL, transport->recv_fd, &event) < 0)
+            {
+                AERON_SET_ERR(errno, "%s", "epoll_ctl(EPOLL_CTL_DEL)");
+                return -1;
+            }
         }
 
 #elif defined(HAVE_POLL) || defined(HAVE_WSAPOLL)
@@ -176,6 +197,13 @@ int aeron_udp_transport_poller_remove(aeron_udp_transport_poller_t *poller, aero
     return 0;
 }
 
+static void aeron_udp_transport_poller_log_error(aeron_udp_channel_transport_t *transport)
+{
+    aeron_distinct_error_log_record(transport->error_log, aeron_errcode(), aeron_errmsg());
+    aeron_counter_increment(transport->errors_counter);
+    aeron_err_clear();
+}
+
 int aeron_udp_transport_poller_poll(
     aeron_udp_transport_poller_t *poller,
     struct mmsghdr *msgvec,
@@ -187,20 +215,26 @@ int aeron_udp_transport_poller_poll(
 {
     int work_count = 0;
 
-    if (poller->transports.length <= AERON_UDP_TRANSPORT_POLLER_ITERATION_THRESHOLD)
+    if (poller->transports.length <= poller->iteration_threshold)
     {
         for (size_t i = 0, length = poller->transports.length; i < length; i++)
         {
             aeron_udp_channel_transport_t *transport = poller->transports.array[i].transport;
-            int recv_result = recvmmsg_func(transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
-            if (recv_result < 0)
+            for (int32_t j = 0; j < poller->socket_poll_limit; j++)
             {
-                AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
-                aeron_udp_channel_transport_log_error(transport);
-            }
-            else
-            {
+                int recv_result = recvmmsg_func(transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
+                if (recv_result < 0)
+                {
+                    AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
+                    aeron_udp_transport_poller_log_error(transport);
+                    break;
+                }
+
                 work_count += recv_result;
+                if (recv_result != (int)vlen)
+                {
+                    break;
+                }
             }
         }
     }
@@ -233,16 +267,21 @@ int aeron_udp_transport_poller_poll(
                 if (epoll_events[i].events & EPOLLIN)
                 {
                     aeron_udp_channel_transport_t *transport = epoll_events[i].data.ptr;
-                    int recv_result = recvmmsg_func( transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
+                    for (int32_t j = 0; j < poller->socket_poll_limit; j++)
+                    {
+                        int recv_result = recvmmsg_func(transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
+                        if (recv_result < 0)
+                        {
+                            AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
+                            aeron_udp_transport_poller_log_error(transport);
+                            break;
+                        }
 
-                    if (recv_result < 0)
-                    {
-                        AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
-                        aeron_udp_channel_transport_log_error(transport);
-                    }
-                    else
-                    {
                         work_count += recv_result;
+                        if (recv_result != (int)vlen)
+                        {
+                            break;
+                        }
                     }
                 }
 
@@ -270,16 +309,21 @@ int aeron_udp_transport_poller_poll(
                 if (pollfds[i].revents & POLLIN)
                 {
                     aeron_udp_channel_transport_t *transport = poller->transports.array[i].transport;
-                    int recv_result = recvmmsg_func(
-                        transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
-                    if (recv_result < 0)
+                    for (int32_t j = 0; j < poller->socket_poll_limit; j++)
                     {
-                        AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
-                        aeron_udp_channel_transport_log_error(transport);
-                    }
-                    else
-                    {
+                        int recv_result = recvmmsg_func(transport, msgvec, vlen, bytes_rcved, recv_func, clientd);
+                        if (recv_result < 0)
+                        {
+                            AERON_APPEND_ERR("%s", "aeron_udp_transport_poller_poll");
+                            aeron_udp_transport_poller_log_error(transport);
+                            break;
+                        }
+
                         work_count += recv_result;
+                        if (recv_result != (int)vlen)
+                        {
+                            break;
+                        }
                     }
                 }
 

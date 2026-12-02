@@ -29,6 +29,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
+import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
@@ -46,6 +47,7 @@ import static io.aeron.logbuffer.FrameDescriptor.*;
 import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
+import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static java.nio.ByteOrder.nativeOrder;
 import static java.nio.channels.FileChannel.MapMode.READ_ONLY;
 import static java.nio.channels.FileChannel.MapMode.READ_WRITE;
@@ -117,6 +119,7 @@ final class Catalog implements AutoCloseable
     static final long MAX_CATALOG_LENGTH = Integer.MAX_VALUE;
     static final long DEFAULT_CAPACITY = 1024 * 1024;
     static final long MIN_CAPACITY = CatalogHeaderDecoder.BLOCK_LENGTH;
+    private static final int MAX_CLOSE_FSYNC_ATTEMPTS = 3;
 
     private final CatalogHeaderDecoder catalogHeaderDecoder = new CatalogHeaderDecoder();
     private final CatalogHeaderEncoder catalogHeaderEncoder = new CatalogHeaderEncoder();
@@ -322,6 +325,7 @@ final class Catalog implements AutoCloseable
         }
     }
 
+    @Override
     public void close()
     {
         if (!isClosed)
@@ -1246,16 +1250,86 @@ final class Catalog implements AutoCloseable
 
     static boolean fragmentStraddlesPageBoundary(final int fragmentOffset, final int fragmentLength)
     {
-        return (fragmentOffset / PAGE_SIZE) != ((fragmentOffset + (fragmentLength - 1)) / PAGE_SIZE);
+        return fragmentLength > 0 &&
+            (fragmentOffset / PAGE_SIZE) != ((fragmentOffset + (fragmentLength - 1)) / PAGE_SIZE);
     }
 
     private void unmapAndCloseChannel()
     {
         final MappedByteBuffer buffer = this.catalogByteBuffer;
-        BufferUtil.free(buffer);
-        this.catalogByteBuffer = null;
-        fsync(catalogChannel, true, true);
-        CloseHelper.close(catalogChannel);
+        final FileChannel channel = this.catalogChannel;
+        try
+        {
+            if (null != buffer)
+            {
+                buffer.force();
+            }
+        }
+        finally
+        {
+            BufferUtil.free(buffer);
+            this.catalogByteBuffer = null;
+            try
+            {
+                fsyncInterruptSafe(channel);
+            }
+            finally
+            {
+                CloseHelper.close(channel);
+            }
+        }
+    }
+
+    private void fsyncInterruptSafe(final FileChannel channel)
+    {
+        if (null == channel)
+        {
+            return;
+        }
+
+        boolean interrupted = Thread.interrupted();
+        FileChannel syncChannel = channel;
+        try
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    syncChannel.force(true);
+                    return;
+                }
+                catch (final ClosedChannelException ex)
+                {
+                    interrupted |= Thread.interrupted();
+                    if (attempt >= MAX_CLOSE_FSYNC_ATTEMPTS)
+                    {
+                        throw ex;
+                    }
+
+                    if (syncChannel != channel)
+                    {
+                        CloseHelper.quietClose(syncChannel);
+                    }
+                    syncChannel = FileChannel.open(catalogFile.toPath(), WRITE);
+                }
+            }
+        }
+        catch (final IOException ex)
+        {
+            LangUtil.rethrowUnchecked(ex);
+        }
+        finally
+        {
+            if (syncChannel != channel)
+            {
+                CloseHelper.quietClose(syncChannel);
+            }
+
+            if (interrupted)
+            {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     private static int recoverStopOffset(
@@ -1272,6 +1346,7 @@ final class Catalog implements AutoCloseable
         {
             final int offsetLimit = (int)min(segmentFileLength, segmentFileChannel.size());
             final ByteBuffer byteBuffer = buffer.byteBuffer();
+            final ByteBuffer frameLengthBuffer = ByteBuffer.allocate(SIZE_OF_INT).order(LITTLE_ENDIAN);
 
             int nextFragmentOffset = offset;
             int lastFragmentLength = 0;
@@ -1295,11 +1370,27 @@ final class Catalog implements AutoCloseable
                     nextFragmentOffset += lastFragmentLength;
                     bufferOffset += lastFragmentLength;
                 }
+
+                final int lastFragmentOffset = nextFragmentOffset - lastFragmentLength;
+                // Peek at the next frame length, preserving a page-straddling candidate in the buffer for validation.
+                if (nextFragmentOffset < offsetLimit &&
+                    lastFragmentLength > 0 &&
+                    fragmentStraddlesPageBoundary(lastFragmentOffset, lastFragmentLength) &&
+                    SIZE_OF_INT == readNextChunk(
+                        segmentFileChannel,
+                        frameLengthBuffer,
+                        nextFragmentOffset,
+                        nextFragmentOffset + SIZE_OF_INT) &&
+                    frameLengthBuffer.getInt(0) <= 0)
+                {
+                    break;
+                }
             }
 
             final int lastFragmentOffset = nextFragmentOffset - lastFragmentLength;
             if (fragmentStraddlesPageBoundary(lastFragmentOffset, lastFragmentLength) &&
-                !isValidFragment(buffer, bufferOffset - lastFragmentLength, lastFragmentLength, checksum) &&
+                !isValidFragment(
+                    buffer, bufferOffset - lastFragmentLength, lastFragmentOffset, lastFragmentLength, checksum) &&
                 truncateOnPageStraddle.test(file))
             {
                 final int singleByte = 1;
@@ -1344,10 +1435,20 @@ final class Catalog implements AutoCloseable
     }
 
     private static boolean isValidFragment(
-        final UnsafeBuffer buffer, final int fragmentOffset, final int alignedFragmentLength, final Checksum checksum)
+        final UnsafeBuffer buffer,
+        final int fragmentOffset,
+        final int fragmentFileOffset,
+        final int alignedFragmentLength,
+        final Checksum checksum)
     {
+        if (fragmentOffset < 0 || alignedFragmentLength < HEADER_LENGTH ||
+            alignedFragmentLength > buffer.capacity() - fragmentOffset)
+        {
+            return false;
+        }
+
         return null != checksum && hasValidChecksum(buffer, fragmentOffset, alignedFragmentLength, checksum) ||
-            hasDataInAllPagesAfterStraddle(buffer, fragmentOffset, alignedFragmentLength);
+            hasDataInAllPagesAfterStraddle(buffer, fragmentOffset, fragmentFileOffset, alignedFragmentLength);
     }
 
     private static boolean hasValidChecksum(
@@ -1363,9 +1464,13 @@ final class Catalog implements AutoCloseable
     }
 
     private static boolean hasDataInAllPagesAfterStraddle(
-        final UnsafeBuffer buffer, final int fragmentOffset, final int alignedFragmentLength)
+        final UnsafeBuffer buffer,
+        final int fragmentOffset,
+        final int fragmentFileOffset,
+        final int alignedFragmentLength)
     {
-        int straddleOffset = (fragmentOffset / PAGE_SIZE + 1) * PAGE_SIZE;
+        // The buffer holds a read that starts at a frame, not at a page, so the pages are found from the file offset.
+        int straddleOffset = fragmentOffset + PAGE_SIZE - (fragmentFileOffset & (PAGE_SIZE - 1));
         final int endOffset = fragmentOffset + alignedFragmentLength;
         while (straddleOffset < endOffset)
         {
@@ -1392,6 +1497,7 @@ final class Catalog implements AutoCloseable
         return true;
     }
 
+    @Override
     public String toString()
     {
         return "Catalog{" +

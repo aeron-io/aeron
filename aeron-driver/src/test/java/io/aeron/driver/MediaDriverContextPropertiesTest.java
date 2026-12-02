@@ -17,6 +17,7 @@ package io.aeron.driver;
 
 import io.aeron.CommonContext;
 import io.aeron.driver.MediaDriver.Context;
+import org.agrona.concurrent.affinity.ThreadAffinity;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,11 +28,14 @@ import java.util.concurrent.TimeUnit;
 
 import static io.aeron.CommonContext.AERON_DIR_PROP_NAME;
 import static io.aeron.driver.Configuration.CLIENT_LIVENESS_TIMEOUT_PROP_NAME;
+import static io.aeron.driver.Configuration.CONDUCTOR_CPU_AFFINITY_PROP_NAME;
 import static io.aeron.driver.Configuration.DIR_DELETE_ON_START_PROP_NAME;
-import static io.aeron.driver.Configuration.DRIVER_CPUSET_AFFINITY_PROP_NAME;
-import static io.aeron.driver.Configuration.DRIVER_CPUSET_WARNINGS_AS_ERRORS_PROP_NAME;
 import static io.aeron.driver.Configuration.MTU_LENGTH_PROP_NAME;
+import static io.aeron.driver.Configuration.NATIVE_RESOURCE_AGENT_CPU_AFFINITY_PROP_NAME;
+import static io.aeron.driver.Configuration.RECEIVER_CPU_AFFINITY_PROP_NAME;
+import static io.aeron.driver.Configuration.RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME;
 import static io.aeron.driver.Configuration.RESOLVER_NAME_PROP_NAME;
+import static io.aeron.driver.Configuration.SENDER_CPU_AFFINITY_PROP_NAME;
 import static io.aeron.driver.Configuration.SOCKET_TOS_PROP_NAME;
 import static io.aeron.driver.Configuration.TERM_BUFFER_LENGTH_PROP_NAME;
 import static io.aeron.driver.Configuration.THREADING_MODE_PROP_NAME;
@@ -119,24 +123,33 @@ class MediaDriverContextPropertiesTest
     }
 
     @Test
-    void socketAndCpusetSettingsComeFromTheSuppliedProperties()
+    void socketAndThreadSettingsComeFromTheSuppliedProperties()
     {
         final Properties properties = new Properties();
         properties.setProperty(SOCKET_TOS_PROP_NAME, "72");
-        properties.setProperty(DRIVER_CPUSET_AFFINITY_PROP_NAME, "true");
-        properties.setProperty(DRIVER_CPUSET_WARNINGS_AS_ERRORS_PROP_NAME, "true");
+        properties.setProperty(CONDUCTOR_CPU_AFFINITY_PROP_NAME, "1");
+        properties.setProperty(SENDER_CPU_AFFINITY_PROP_NAME, "2");
+        properties.setProperty(RECEIVER_CPU_AFFINITY_PROP_NAME, "3");
+        properties.setProperty(NATIVE_RESOURCE_AGENT_CPU_AFFINITY_PROP_NAME, "4");
+        properties.setProperty(RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME, "5");
 
         final Context context = new Context(properties);
 
         assertEquals(72, context.socketTos());
-        assertTrue(context.driverCpusetAffinity());
-        assertTrue(context.driverCpusetWarningsAsErrors());
+        assertEquals(1, context.conductorCpuAffinity());
+        assertEquals(2, context.senderCpuAffinity());
+        assertEquals(3, context.receiverCpuAffinity());
+        assertEquals(4, context.nativeResourceAgentCpuAffinity());
+        assertEquals(5, context.receiverPollToSlowWorkRatio());
 
         final Context defaults = new Context(new Properties());
 
         assertEquals(Configuration.SOCKET_TOS_DEFAULT, defaults.socketTos());
-        assertFalse(defaults.driverCpusetAffinity());
-        assertFalse(defaults.driverCpusetWarningsAsErrors());
+        assertEquals(ThreadAffinity.NO_AFFINITY, defaults.conductorCpuAffinity());
+        assertEquals(ThreadAffinity.NO_AFFINITY, defaults.senderCpuAffinity());
+        assertEquals(ThreadAffinity.NO_AFFINITY, defaults.receiverCpuAffinity());
+        assertEquals(ThreadAffinity.NO_AFFINITY, defaults.nativeResourceAgentCpuAffinity());
+        assertEquals(Configuration.RECEIVER_POLL_TO_SLOW_WORK_RATIO_DEFAULT, defaults.receiverPollToSlowWorkRatio());
     }
 
     @Test

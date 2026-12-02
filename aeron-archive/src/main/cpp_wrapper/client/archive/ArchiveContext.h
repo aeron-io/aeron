@@ -89,6 +89,11 @@ public:
         m_aeron_archive_ctx_t = nullptr;
     }
 
+    Context(const Context&) = delete;
+    Context& operator=(const Context&) = delete;
+    Context(Context&&) =delete;
+    Context& operator=(Context&&) =delete;
+
     inline Context &aeron(std::shared_ptr<Aeron> aeron)
     {
         if (aeron_archive_context_set_aeron(m_aeron_archive_ctx_t,aeron->aeron()) < 0)
@@ -104,6 +109,20 @@ public:
     inline std::shared_ptr<Aeron> aeron() const
     {
         return m_aeronW;
+    }
+
+    inline Context &clientName(const std::string &clientName)
+    {
+        if (aeron_archive_context_set_client_name(m_aeron_archive_ctx_t, clientName.c_str()) < 0)
+        {
+            ARCHIVE_MAP_ERRNO_TO_SOURCED_EXCEPTION_AND_THROW;
+        }
+        return *this;
+    }
+
+    inline std::string clientName() const
+    {
+        return { aeron_archive_context_get_client_name(m_aeron_archive_ctx_t) };
     }
 
     inline Context &aeronDirectoryName(const std::string &directoryName)
@@ -125,7 +144,8 @@ public:
 
     inline std::string controlRequestChannel() const
     {
-        return aeron_archive_context_get_control_request_channel(m_aeron_archive_ctx_t);
+        const char *channel = aeron_archive_context_get_control_request_channel(m_aeron_archive_ctx_t);
+        return nullptr == channel ? std::string() : std::string(channel);
     }
 
     inline Context &controlRequestStreamId(const std::int32_t streamId)
@@ -147,7 +167,8 @@ public:
 
     inline std::string controlResponseChannel() const
     {
-        return aeron_archive_context_get_control_response_channel(m_aeron_archive_ctx_t);
+        const char *channel = aeron_archive_context_get_control_response_channel(m_aeron_archive_ctx_t);
+        return nullptr == channel ? std::string() : std::string(channel);
     }
 
     inline Context &controlResponseStreamId(const std::int32_t streamId)
@@ -169,7 +190,19 @@ public:
 
     inline std::string recordingEventsChannel() const
     {
-        return aeron_archive_context_get_recording_events_channel(m_aeron_archive_ctx_t);
+        const char *channel = aeron_archive_context_get_recording_events_channel(m_aeron_archive_ctx_t);
+        return nullptr == channel ? std::string() : std::string(channel);
+    }
+
+    inline Context &recordingEventsStreamId(const std::int32_t streamId)
+    {
+        aeron_archive_context_set_recording_events_stream_id(m_aeron_archive_ctx_t, streamId);
+        return *this;
+    }
+
+    inline std::int32_t recordingEventsStreamId() const
+    {
+        return aeron_archive_context_get_recording_events_stream_id(m_aeron_archive_ctx_t);
     }
 
     inline Context &messageTimeoutNs(const std::uint64_t messageTimeoutNs)
@@ -192,6 +225,39 @@ public:
     inline std::uint32_t messageRetryAttempts() const
     {
         return aeron_archive_context_get_message_retry_attempts(m_aeron_archive_ctx_t);
+    }
+
+    inline Context &controlTermBufferLength(const std::size_t controlTermBufferLength)
+    {
+        aeron_archive_context_set_control_term_buffer_length(m_aeron_archive_ctx_t, controlTermBufferLength);
+        return *this;
+    }
+
+    inline std::size_t controlTermBufferLength() const
+    {
+        return aeron_archive_context_get_control_term_buffer_length(m_aeron_archive_ctx_t);
+    }
+
+    inline Context &controlMtuLength(const std::size_t controlMtuLength)
+    {
+        aeron_archive_context_set_control_mtu_length(m_aeron_archive_ctx_t, controlMtuLength);
+        return *this;
+    }
+
+    inline std::size_t controlMtuLength() const
+    {
+        return aeron_archive_context_get_control_mtu_length(m_aeron_archive_ctx_t);
+    }
+
+    inline Context &controlTermBufferSparse(bool controlTermBufferSparse)
+    {
+        aeron_archive_context_set_control_term_buffer_sparse(m_aeron_archive_ctx_t, controlTermBufferSparse);
+        return *this;
+    }
+
+    inline bool controlTermBufferSparse() const
+    {
+        return aeron_archive_context_get_control_term_buffer_sparse(m_aeron_archive_ctx_t);
     }
 
     template<typename IdleStrategy>
@@ -327,7 +393,7 @@ private:
         ctx->m_idleFunc(work_count);
     }
 
-    static aeron_archive_encoded_credentials_t *encodedCredentialsFunc(void *clientd)
+    static aeron_archive_encoded_credentials_t *encodedCredentialsFunc(void *clientd) noexcept
     {
         auto ctx = (Context *)clientd;
 
@@ -338,7 +404,8 @@ private:
         return &ctx->m_lastEncodedCredentials;
     }
 
-    static aeron_archive_encoded_credentials_t *onChallengeFunc(aeron_archive_encoded_credentials_t *encodedChallenge, void *clientd)
+    static aeron_archive_encoded_credentials_t *onChallengeFunc(
+        aeron_archive_encoded_credentials_t *encodedChallenge, void *clientd) noexcept
     {
         auto ctx = (Context *)clientd;
 
@@ -349,7 +416,7 @@ private:
         return &ctx->m_lastEncodedCredentials;
     }
 
-    static void onFreeFunc(aeron_archive_encoded_credentials_t *credentials, void *clientd)
+    static void onFreeFunc(aeron_archive_encoded_credentials_t *credentials, void *clientd) noexcept
     {
         auto ctx = (Context *)clientd;
 
@@ -358,7 +425,7 @@ private:
 
     static void recording_signal_consumer_func(
         aeron_archive_recording_signal_t *recording_signal,
-        void *clientd)
+        void *clientd) noexcept
     {
         auto ctx = (Context *)clientd;
 
@@ -375,7 +442,7 @@ private:
         }
     }
 
-    static void error_handler_func(void *clientd, int errcode, const char *message)
+    static void error_handler_func(void *clientd, int errcode, const char *message) noexcept
     {
         auto ctx = (Context *)clientd;
 
@@ -392,7 +459,7 @@ private:
         }
     }
 
-    static void delegating_invoker_func(void *clientd)
+    static void delegating_invoker_func(void *clientd) noexcept
     {
         auto ctx = (Context *)clientd;
 

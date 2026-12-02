@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 Real Logic Limited.
+ * Copyright 2014-2026 Real Logic Limited.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -412,6 +412,12 @@ final class ConsensusModuleAgent
         {
             try
             {
+                workCount += aeronClientInvoker.invoke();
+                if (aeron.isClosed())
+                {
+                    throw new AgentTerminationException("unexpected Aeron close");
+                }
+
                 if (nowNs >= slowTickDeadlineNs)
                 {
                     final int slowTickWorkCount = slowTickWork(nowNs);
@@ -476,6 +482,7 @@ final class ConsensusModuleAgent
         return workCount;
     }
 
+    @Override
     public ConsensusModule.Context context()
     {
         return ctx;
@@ -526,6 +533,7 @@ final class ConsensusModuleAgent
         return this;
     }
 
+    @Override
     public void idle()
     {
         checkInterruptStatus();
@@ -539,6 +547,7 @@ final class ConsensusModuleAgent
         pollArchiveEvents();
     }
 
+    @Override
     public void idle(final int workCount)
     {
         checkInterruptStatus();
@@ -556,6 +565,7 @@ final class ConsensusModuleAgent
         }
     }
 
+    @Override
     public void reset()
     {
         idleStrategy.reset();
@@ -624,11 +634,13 @@ final class ConsensusModuleAgent
         return ctx.clusterId();
     }
 
+    @Override
     public ClusterMember clusterMember()
     {
         return thisMember;
     }
 
+    @Override
     public void onLoadBeginSnapshot(
         final int appVersion, final TimeUnit timeUnit, final DirectBuffer buffer, final int offset, final int length)
     {
@@ -671,10 +683,12 @@ final class ConsensusModuleAgent
         }
     }
 
+    @Override
     public void onLoadEndSnapshot(final DirectBuffer buffer, final int offset, final int length)
     {
     }
 
+    @Override
     public void onLoadClusterSession(
         final long clusterSessionId,
         final long correlationId,
@@ -697,6 +711,7 @@ final class ConsensusModuleAgent
             responseChannel);
     }
 
+    @Override
     public void onLoadConsensusModuleState(
         final long nextSessionId,
         final long nextServiceSessionId,
@@ -715,6 +730,7 @@ final class ConsensusModuleAgent
         }
     }
 
+    @Override
     public void onLoadPendingMessageTracker(
         final long nextServiceSessionId,
         final long logServiceSessionId,
@@ -734,6 +750,7 @@ final class ConsensusModuleAgent
             nextServiceSessionId, logServiceSessionId, pendingMessageCapacity);
     }
 
+    @Override
     public void onLoadPendingMessage(
         final long clusterSessionId, final DirectBuffer buffer, final int offset, final int length)
     {
@@ -741,6 +758,7 @@ final class ConsensusModuleAgent
         pendingServiceMessageTrackers[serviceId].appendMessage(buffer, offset, length);
     }
 
+    @Override
     public void onLoadTimer(
         final long correlationId, final long deadline, final DirectBuffer buffer, final int offset, final int length)
     {
@@ -886,6 +904,7 @@ final class ConsensusModuleAgent
         sessionManager.onChallengeResponseForBackupSession(correlationId, clusterSessionId, encodedCredentials);
     }
 
+    @Override
     public boolean onTimerEvent(final long correlationId)
     {
         final long appendPosition = logPublisher.appendTimer(correlationId, leadershipTermId, clusterClock.time());
@@ -918,7 +937,13 @@ final class ConsensusModuleAgent
         else if (Cluster.Role.LEADER == role)
         {
             final ClusterMember follower = clusterMemberByIdMap.get(followerMemberId);
-            if (null != follower && logLeadershipTermId <= this.leadershipTermId)
+            if (null != follower && leadershipTermId > this.leadershipTermId)
+            {
+                enterElection(false, "unexpected canvass position:" +
+                    " this.leadershipTermId=" + this.leadershipTermId +
+                    " leadershipTermId=" + leadershipTermId);
+            }
+            else if (null != follower && logLeadershipTermId <= this.leadershipTermId)
             {
                 updateMemberLogPosition(follower, logLeadershipTermId, logPosition);
                 stopExistingCatchupReplay(follower);
@@ -1443,6 +1468,14 @@ final class ConsensusModuleAgent
     void onServiceMessage(final long clusterSessionId, final DirectBuffer buffer, final int offset, final int length)
     {
         final int serviceId = PendingServiceMessageTracker.serviceIdFromServiceMessage(clusterSessionId);
+        if (serviceId < 0 || serviceId >= pendingServiceMessageTrackers.length)
+        {
+            ctx.countedErrorHandler().onError(new ClusterEvent(
+                "service message dropped, unknown serviceId=" + serviceId +
+                " clusterSessionId=" + clusterSessionId + " serviceCount=" + pendingServiceMessageTrackers.length));
+            return;
+        }
+
         pendingServiceMessageTrackers[serviceId].enqueueMessage((MutableDirectBuffer)buffer, offset, length);
     }
 
@@ -1466,6 +1499,14 @@ final class ConsensusModuleAgent
     void onServiceAck(
         final long logPosition, final long timestamp, final long ackId, final long relevantId, final int serviceId)
     {
+        if (serviceId < 0 || serviceId >= serviceAckQueues.length)
+        {
+            ctx.countedErrorHandler().onError(new ClusterEvent(
+                "service ack dropped, unknown serviceId=" + serviceId + " ackId=" + ackId +
+                " serviceCount=" + serviceAckQueues.length));
+            return;
+        }
+
         logOnServiceAck(memberId, logPosition, timestamp, clusterTimeUnit, ackId, relevantId, serviceId);
         captureServiceAck(logPosition, ackId, relevantId, serviceId);
 
@@ -2384,12 +2425,7 @@ final class ConsensusModuleAgent
     @SuppressWarnings("methodlength")
     private int slowTickWork(final long nowNs)
     {
-        int workCount = aeronClientInvoker.invoke();
-        if (aeron.isClosed())
-        {
-            throw new AgentTerminationException("unexpected Aeron close");
-        }
-        else if (ConsensusModule.State.CLOSED == state)
+        if (ConsensusModule.State.CLOSED == state)
         {
             unexpectedTermination("State.CLOSED == state");
         }
@@ -2400,7 +2436,7 @@ final class ConsensusModuleAgent
             markFile.updateActivityTimestamp(clusterClock.timeMillis());
         }
 
-        workCount += pollArchiveEvents();
+        int workCount = pollArchiveEvents();
 
         workCount += sessionManager.sendRedirects(leadershipTermId, leaderMember.id(), nowNs);
         workCount += sessionManager.sendRejections(leadershipTermId, leaderMember.id(), nowNs);
@@ -2494,6 +2530,14 @@ final class ConsensusModuleAgent
                     workCount += tracker.poll();
                 }
                 workCount += ingressAdapter.poll();
+            }
+            else if (ConsensusModule.State.SNAPSHOT == state)
+            {
+                if (0 == serviceCount && logPublisher.position() <= commitPosition.getPlain())
+                {
+                    snapshotOnServiceAck(commitPosition.getPlain(), clusterClock.time(), ServiceAck.EMPTY_SERVICE_ACKS);
+                    workCount += 1;
+                }
             }
 
             workCount += updateLeaderPosition(nowNs);
@@ -2636,14 +2680,6 @@ final class ConsensusModuleAgent
 
             return 1;
         }
-        else if (ConsensusModule.State.SNAPSHOT == state)
-        {
-            if (0 == serviceCount && logPublisher.position() <= commitPosition.getWeak())
-            {
-                final long timestamp = clusterClock.time();
-                snapshotOnServiceAck(commitPosition.getWeak(), timestamp, ServiceAck.EMPTY_SERVICE_ACKS);
-            }
-        }
         else if (ConsensusModule.State.SUSPENDED == state)
         {
             if (ClusterControl.ToggleState.RESUME == ClusterControl.ToggleState.get(controlToggle))
@@ -2711,7 +2747,12 @@ final class ConsensusModuleAgent
 
     private boolean appendAction(final ClusterAction action, final long timestamp, final int flags)
     {
-        return logPublisher.appendClusterAction(leadershipTermId, timestamp, action, flags);
+        return logPublisher.appendClusterAction(
+            leadershipTermId,
+            termBaseLogPosition(),
+            timestamp,
+            action,
+            flags);
     }
 
     private void captureServiceAck(final long logPosition, final long ackId, final long relevantId, final int serviceId)
@@ -3154,6 +3195,7 @@ final class ConsensusModuleAgent
 
     private void takeSnapshot(final long timestamp, final long logPosition, final ServiceAck[] serviceAcks)
     {
+        final long termBaseLogPosition = termBaseLogPosition();
         final long recordingId;
         try (ExclusivePublication publication = aeron.addExclusivePublication(
             ctx.snapshotChannel(), ctx.snapshotStreamId()))
@@ -3164,8 +3206,7 @@ final class ConsensusModuleAgent
             final int counterId = awaitRecordingCounter(counters, publication.sessionId(), archive.archiveId());
             recordingId = RecordingPos.getRecordingId(counters, counterId);
 
-            snapshotState(publication, logPosition, leadershipTermId);
-
+            snapshotState(publication, leadershipTermId, termBaseLogPosition, logPosition);
             if (null != consensusModuleExtension)
             {
                 consensusModuleExtension.onTakeSnapshot(publication);
@@ -3173,8 +3214,6 @@ final class ConsensusModuleAgent
 
             awaitRecordingComplete(recordingId, publication.position(), counters, counterId);
         }
-
-        final long termBaseLogPosition = recordingLog.getTermEntry(leadershipTermId).termBaseLogPosition;
 
         for (int serviceId = serviceAcks.length - 1; serviceId >= 0; serviceId--)
         {
@@ -3190,6 +3229,12 @@ final class ConsensusModuleAgent
         recoveryPlan = recordingLog.createRecoveryPlan(archive, serviceCount, Aeron.NULL_VALUE);
         totalSnapshotDurationTracker.onSnapshotEnd(clusterClock.timeNanos());
         ctx.snapshotCounter().incrementRelease();
+    }
+
+    private long termBaseLogPosition()
+    {
+        final RecordingLog.Entry termEntry = recordingLog.findTermEntry(leadershipTermId);
+        return null != termEntry ? termEntry.termBaseLogPosition : recoveryPlan.lastTermBaseLogPosition();
     }
 
     private void awaitRecordingComplete(
@@ -3221,12 +3266,16 @@ final class ConsensusModuleAgent
     }
 
     private void snapshotState(
-        final ExclusivePublication publication, final long logPosition, final long leadershipTermId)
+        final ExclusivePublication publication,
+        final long leadershipTermId,
+        final long termBaseLogPosition,
+        final long logPosition)
     {
         final ConsensusModuleSnapshotTaker snapshotTaker = new ConsensusModuleSnapshotTaker(
             publication, idleStrategy, aeronClientInvoker);
 
-        snapshotTaker.markBegin(SNAPSHOT_TYPE_ID, logPosition, leadershipTermId, 0, clusterTimeUnit, ctx.appVersion());
+        snapshotTaker.markBegin(
+            SNAPSHOT_TYPE_ID, leadershipTermId, termBaseLogPosition, logPosition, 0, clusterTimeUnit, ctx.appVersion());
 
         if (pendingServiceMessageTrackers.length > 0)
         {
@@ -3251,7 +3300,8 @@ final class ConsensusModuleAgent
             snapshotTaker.snapshot(tracker, ctx.countedErrorHandler());
         }
 
-        snapshotTaker.markEnd(SNAPSHOT_TYPE_ID, logPosition, leadershipTermId, 0, clusterTimeUnit, ctx.appVersion());
+        snapshotTaker.markEnd(
+            SNAPSHOT_TYPE_ID, leadershipTermId, termBaseLogPosition, logPosition, 0, clusterTimeUnit, ctx.appVersion());
     }
 
     private void onUnavailableIngressImage(final Image image)
@@ -3674,6 +3724,7 @@ final class ConsensusModuleAgent
         return workCount;
     }
 
+    @Override
     public String toString()
     {
         return "ConsensusModuleAgent{" +

@@ -10,16 +10,17 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GRADLE_OPTS: '-Dorg.gradle.daemon=false -Dorg.gradle.java.installations.auto-detect=false -Dorg.gradle.warning.mode=fail'
+  GRADLE_OPTS: '-Dorg.gradle.daemon=false'
   JAVA_VERSION: '17'
 
 jobs:
   release-java:
     name: Release java snapshot artifacts
+    if: github.repository == 'aeron-io/aeron'
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

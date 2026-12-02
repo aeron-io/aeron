@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
+#include <cstring>
 #include <thread>
 
 #include "gtest/gtest.h"
 #include <gmock/gmock-matchers.h>
-
-#include "aeron_archive_client_error.h"
 
 extern "C"
 {
@@ -29,8 +30,11 @@ extern "C"
 #include "aeron_client.h"
 #include "aeron_counter.h"
 #include "aeron_counters.h"
+#include "aeron_archive_client_error.h"
+#include "aeron_cnc_file_descriptor.h"
 #include "client/aeron_archive.h"
 #include "client/aeron_archive_client.h"
+#include "client/aeron_archive_control_response_poller.h"
 #include "client/aeron_archive_client_version.h"
 #include "client/aeron_archive_context.h"
 #include "uri/aeron_uri_string_builder.h"
@@ -260,7 +264,8 @@ public:
     void setupCounters(int32_t session_id)
     {
         m_counters_reader = aeron_counters_reader(m_aeron);
-        m_counter_id = getRecordingCounterId(session_id, m_counters_reader);
+        int64_t archive_id = aeron_archive_get_archive_id(m_archive);
+        m_counter_id = getRecordingCounterId(session_id, archive_id, m_counters_reader);
         m_recording_id_from_counter = aeron_archive_recording_pos_get_recording_id(m_counters_reader, m_counter_id);
     }
 
@@ -272,12 +277,12 @@ public:
         }
     }
 
-    static int32_t getRecordingCounterId(int32_t session_id, aeron_counters_reader_t *counters_reader)
+    static int32_t getRecordingCounterId(int32_t session_id, int64_t archive_id, aeron_counters_reader_t *counters_reader)
     {
         int32_t counter_id;
 
         while (AERON_NULL_COUNTER_ID ==
-            (counter_id = aeron_archive_recording_pos_find_counter_id_by_session_id(counters_reader, session_id)))
+            (counter_id = aeron_archive_recording_pos_find_counter_id_by_session_id(counters_reader, session_id, archive_id)))
         {
             std::this_thread::yield();
         }
@@ -485,6 +490,7 @@ public:
         aeron_publication_t *publication = addPublication(m_recordingChannel, m_recordingStreamId);
 
         int32_t session_id = aeron_publication_session_id(publication);
+        int64_t archive_id = aeron_archive_get_archive_id(m_archive);
 
         setupCounters(session_id);
         *recording_id = m_recording_id_from_counter;
@@ -499,11 +505,12 @@ public:
 
         EXPECT_EQ(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
             m_counters_reader,
-            m_recording_id_from_counter));
+            m_recording_id_from_counter,
+            archive_id));
 
         {
             size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-            const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+            char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
             ASSERT_EQ_ERR(0,
                 aeron_archive_recording_pos_get_source_identity(
@@ -606,7 +613,7 @@ public:
 
 INSTANTIATE_TEST_SUITE_P(AeronCArchive, AeronCArchiveParamTest, testing::Values(true, false));
 
-class AeronCArchiveIdTest : public AeronCArchiveTestBase, public testing::Test
+class AeronArchiveNoArchiveTest : public AeronCArchiveTestBase, public testing::Test
 {
 };
 
@@ -1338,13 +1345,16 @@ TEST_F(AeronCArchiveTest, shouldRecordThenReplay)
             m_recording_id_from_counter));
         EXPECT_TRUE(is_active);
 
+        int64_t archive_id = aeron_archive_get_archive_id(m_archive);
+
         EXPECT_EQ(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
             m_counters_reader,
-            m_recording_id_from_counter));
+            m_recording_id_from_counter,
+            archive_id));
 
         {
             size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-            const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+            char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
             ASSERT_EQ_ERR(0,
                 aeron_archive_recording_pos_get_source_identity(
@@ -1940,9 +1950,10 @@ TEST_F(AeronCArchiveTest, shouldListRegisteredRecordingSubscriptions)
 
     // await recording started
     auto countersReader = aeron_counters_reader(m_aeron);
+    int64_t archive_id = aeron_archive_get_archive_id(m_archive);
     const auto sub2CounterId =
-        getRecordingCounterId(aeron_publication_session_id(pub2), countersReader);
-    const auto sub3CounterId = getRecordingCounterId(aeron_publication_session_id(pub3), countersReader);
+        getRecordingCounterId(aeron_publication_session_id(pub2), archive_id, countersReader);
+    const auto sub3CounterId = getRecordingCounterId(aeron_publication_session_id(pub3), archive_id, countersReader);
 
     int32_t count_one;
     ASSERT_EQ_ERR(0, aeron_archive_list_recording_subscriptions(
@@ -2123,13 +2134,15 @@ TEST_F(AeronCArchiveTest, shouldMergeFromReplayToLive)
         m_recording_id_from_counter));
     EXPECT_TRUE(is_active);
 
+    int64_t archive_id = aeron_archive_get_archive_id(m_archive);
     ASSERT_EQ_ERR(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
         m_counters_reader,
-        m_recording_id_from_counter));
+        m_recording_id_from_counter,
+        archive_id));
 
     {
         size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-        const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+        char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
         ASSERT_EQ_ERR(0,
             aeron_archive_recording_pos_get_source_identity(
@@ -2683,13 +2696,15 @@ TEST_F(AeronCArchiveTest, shouldRecordReplicateThenReplay)
             m_recording_id_from_counter));
         EXPECT_TRUE(is_active);
 
+        int64_t archive_id = aeron_archive_get_archive_id(m_archive);
         EXPECT_EQ(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
             m_counters_reader,
-            m_recording_id_from_counter));
+            m_recording_id_from_counter,
+            archive_id));
 
         {
             size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-            const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+            char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
             ASSERT_EQ_ERR(0,
                 aeron_archive_recording_pos_get_source_identity(
@@ -2936,13 +2951,15 @@ TEST_F(AeronCArchiveTest, shouldRecordReplicateTwice)
             m_recording_id_from_counter));
         EXPECT_TRUE(is_active);
 
+        int64_t archive_id = aeron_archive_get_archive_id(m_archive);
         EXPECT_EQ(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
             m_counters_reader,
-            m_recording_id_from_counter));
+            m_recording_id_from_counter,
+            archive_id));
 
         {
             size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-            const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+            char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
             ASSERT_EQ_ERR(0,
                 aeron_archive_recording_pos_get_source_identity(
@@ -3027,7 +3044,7 @@ TEST_F(AeronCArchiveTest, shouldRecordReplicateTwice)
     }
 }
 
-TEST_F(AeronCArchiveIdTest, shouldInitializeContextWithDefaultValues)
+TEST_F(AeronArchiveNoArchiveTest, shouldInitializeContextWithDefaultValues)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3055,7 +3072,7 @@ TEST_F(AeronCArchiveIdTest, shouldInitializeContextWithDefaultValues)
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldInitializeContextWithValuesSpecifiedViaEnvironment)
+TEST_F(AeronArchiveNoArchiveTest, shouldInitializeContextWithValuesSpecifiedViaEnvironment)
 {
     const auto aeron_dir = "/dev/shm/aeron-test-dir";
     const auto control_channel = "aeron:udp?endpoint=localhost:5555";
@@ -3112,7 +3129,7 @@ TEST_F(AeronCArchiveIdTest, shouldInitializeContextWithValuesSpecifiedViaEnviron
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfControlRequestChannelIsNotDefined)
+TEST_F(AeronArchiveNoArchiveTest, shouldFailWithErrorIfControlRequestChannelIsNotDefined)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
     ASSERT_EQ_ERR(-1, aeron_archive_context_conclude(m_ctx));
@@ -3123,7 +3140,7 @@ TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfControlRequestChannelIsNotDefin
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfControlResponseChannelIsNotDefined)
+TEST_F(AeronArchiveNoArchiveTest, shouldFailWithErrorIfControlResponseChannelIsNotDefined)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3136,7 +3153,7 @@ TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfControlResponseChannelIsNotDefi
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfRetryAttemptsIsZero)
+TEST_F(AeronArchiveNoArchiveTest, shouldFailWithErrorIfRetryAttemptsIsZero)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3152,7 +3169,7 @@ TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfRetryAttemptsIsZero)
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfAeronClientFailsToConnect)
+TEST_F(AeronArchiveNoArchiveTest, shouldFailWithErrorIfAeronClientFailsToConnect)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3168,7 +3185,7 @@ TEST_F(AeronCArchiveIdTest, shouldFailWithErrorIfAeronClientFailsToConnect)
     EXPECT_EQ(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronCArchiveIdTest, shouldApplyDefaultParametersToRequestAndResponseChannels)
+TEST_F(AeronArchiveNoArchiveTest, shouldApplyDefaultParametersToRequestAndResponseChannels)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3228,7 +3245,7 @@ TEST_F(AeronCArchiveIdTest, shouldApplyDefaultParametersToRequestAndResponseChan
     aeron_free(buffer);
 }
 
-TEST_F(AeronCArchiveIdTest, shouldNotApplyDefaultParametersToRequestAndResponseChannelsIfTheyAreSetExplicitly)
+TEST_F(AeronArchiveNoArchiveTest, shouldNotApplyDefaultParametersToRequestAndResponseChannelsIfTheyAreSetExplicitly)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3295,7 +3312,7 @@ TEST_F(AeronCArchiveIdTest, shouldNotApplyDefaultParametersToRequestAndResponseC
     aeron_free(buffer);
 }
 
-TEST_F(AeronCArchiveIdTest, shouldNotSetSessionIdOnControlRequestAndReponseChannelsIfControlModeResponseIsUsed)
+TEST_F(AeronArchiveNoArchiveTest, shouldNotSetSessionIdOnControlRequestAndReponseChannelsIfControlModeResponseIsUsed)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3335,7 +3352,7 @@ TEST_F(AeronCArchiveIdTest, shouldNotSetSessionIdOnControlRequestAndReponseChann
     delete[] buffer;
 }
 
-TEST_F(AeronCArchiveIdTest, shouldDuplicateContext)
+TEST_F(AeronArchiveNoArchiveTest, shouldDuplicateContext)
 {
     ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
 
@@ -3391,7 +3408,7 @@ TEST_F(AeronCArchiveIdTest, shouldDuplicateContext)
     delete[] buffer;
 }
 
-TEST_F(AeronCArchiveIdTest, shouldResolveArchiveId)
+TEST_F(AeronArchiveNoArchiveTest, shouldResolveArchiveId)
 {
     std::int64_t archiveId = 0x4236483BEEF;
     DoSetUp(archiveId);
@@ -3471,6 +3488,56 @@ TEST_P(AeronCArchiveParamTest, shouldReplayWithResponseChannel)
         m_archive,
         recording_id,
         response_channel,
+        m_replayStreamId,
+        &replay_params));
+
+    consumeMessages(subscription, message_count);
+
+    aeron_image_t *image = aeron_subscription_image_at_index(subscription, 0);
+    EXPECT_EQ(stop_position, aeron_image_position(image));
+}
+
+TEST_P(AeronCArchiveParamTest, shouldReplayWithResponseChannelWhenControlResponseChannelIsNotAResponseChannel)
+{
+    bool tryStop = GetParam();
+
+    size_t message_count = 1000;
+    const char *replay_channel = "aeron:udp?control-mode=response|control=localhost:10002";
+
+    // a normal control response channel, so the context reserves a session id for the control channels
+    ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_control_request_channel(m_ctx, "aeron:udp?endpoint=localhost:8010"));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_control_response_channel(m_ctx, "aeron:udp?endpoint=localhost:0"));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_idle_strategy(
+        m_ctx, aeron_idle_strategy_sleeping_idle, (void *)&m_idle_duration_ns));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_credentials_supplier(
+        m_ctx,
+        encoded_credentials_supplier,
+        nullptr,
+        nullptr,
+        &default_creds_clientd));
+    ASSERT_EQ_ERR(0, aeron_archive_connect(&m_archive, m_ctx));
+
+    m_aeron = aeron_archive_context_get_aeron(m_ctx);
+
+    int64_t recording_id, stop_position, halfway_position;
+
+    recordData(tryStop, &recording_id, &stop_position, &halfway_position, message_count);
+
+    aeron_archive_replay_params_t replay_params;
+    aeron_archive_replay_params_init(&replay_params);
+
+    replay_params.position = 0;
+    replay_params.length = stop_position;
+    replay_params.file_io_max_length = 4096;
+
+    aeron_subscription_t *subscription;
+
+    ASSERT_EQ_ERR(0, aeron_archive_replay(
+        &subscription,
+        m_archive,
+        recording_id,
+        replay_channel,
         m_replayStreamId,
         &replay_params));
 
@@ -4300,10 +4367,12 @@ TEST_F(AeronCArchiveTest, shouldRejectReentractCallsDuringCallbacks)
     struct archive_wrapper
     {
         aeron_archive_t *archive;
+        int call_count;
     };
 
     archive_wrapper callback_client_d{};
     callback_client_d.archive = m_archive;
+    callback_client_d.call_count = 0;
 
     int32_t count;
     ASSERT_EQ_ERR(0, aeron_archive_list_recording(
@@ -4312,20 +4381,21 @@ TEST_F(AeronCArchiveTest, shouldRejectReentractCallsDuringCallbacks)
             m_recording_id_from_counter,
             [](auto recording_descriptor, auto clientd)
             {
-                auto *wrapper = (archive_wrapper *)clientd;
+                auto wrapper = (archive_wrapper *)clientd;
+                wrapper->call_count++;
 
                 int dummy;
                 EXPECT_EQ(-1, aeron_archive_list_recording(&dummy, wrapper->archive, 0, nullptr, nullptr));
-                EXPECT_EQ(-AERON_ERROR_CODE_GENERIC_ERROR, aeron_errcode());
+                EXPECT_EQ(-AERON_ARCHIVE_CLIENT_ERROR_REENTRANT_CALL, aeron_errcode());
                 EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("reentrant calls not permitted during callbacks"));
 
                 int64_t dummy_position;
                 EXPECT_EQ(-1, aeron_archive_get_max_recorded_position(&dummy_position, wrapper->archive, 0));
-                EXPECT_EQ(-AERON_ERROR_CODE_GENERIC_ERROR, aeron_errcode());
+                EXPECT_EQ(-AERON_ARCHIVE_CLIENT_ERROR_REENTRANT_CALL, aeron_errcode());
                 EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("reentrant calls not permitted during callbacks"));
 
                 EXPECT_EQ(-1, aeron_archive_detach_segments(wrapper->archive, 0, 0));
-                EXPECT_EQ(-AERON_ERROR_CODE_GENERIC_ERROR, aeron_errcode());
+                EXPECT_EQ(-AERON_ARCHIVE_CLIENT_ERROR_REENTRANT_CALL, aeron_errcode());
                 EXPECT_NE(std::string::npos, std::string(aeron_errmsg()).find("reentrant calls not permitted during callbacks"));
             },
             &callback_client_d));
@@ -4496,13 +4566,15 @@ TEST_F(AeronCArchiveNoSetupTest, shouldNotHangClosingReplayMergeWhenUsingInvoker
         m_recording_id_from_counter));
     EXPECT_TRUE(is_active);
 
+    int64_t archive_id = aeron_archive_get_archive_id(m_archive);
     ASSERT_EQ_ERR(m_counter_id, aeron_archive_recording_pos_find_counter_id_by_recording_id(
         m_counters_reader,
-        m_recording_id_from_counter));
+        m_recording_id_from_counter,
+        archive_id));
 
     {
         size_t sib_len = AERON_COUNTER_MAX_LABEL_LENGTH;
-        const char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
+        char source_identity_buffer[AERON_COUNTER_MAX_LABEL_LENGTH] = { '\0' };
 
         ASSERT_EQ_ERR(0,
             aeron_archive_recording_pos_get_source_identity(
@@ -4564,6 +4636,123 @@ TEST_F(AeronCArchiveNoSetupTest, shouldNotHangClosingReplayMergeWhenUsingInvoker
     ASSERT_EQ_ERR(0, aeron_context_close(aeron_ctx));
 }
 
+typedef struct stall_detecting_idle_state_stct
+{
+    aeron_t *aeron;
+    int64_t deadline_ns;
+    bool stalled;
+}
+stall_detecting_idle_state_t;
+
+// Idles like the sleeping idle strategy. If still idling after the deadline, records the stall and invokes the
+// client conductor itself, so that the call being tested completes instead of hanging.
+static void stall_detecting_idle(void *state, int work_count)
+{
+    auto *idle_state = (stall_detecting_idle_state_t *)state;
+    const uint64_t idle_duration_ns = UINT64_C(1000) * UINT64_C(1000);
+
+    aeron_idle_strategy_sleeping_idle((void *)&idle_duration_ns, work_count);
+
+    if (aeron_nano_clock() > idle_state->deadline_ns)
+    {
+        idle_state->stalled = true;
+        aeron_main_do_work(idle_state->aeron);
+    }
+}
+
+static void arm_stall_detection(stall_detecting_idle_state_t *idle_state)
+{
+    idle_state->deadline_ns = aeron_nano_clock() + INT64_C(2) * 1000 * 1000 * 1000;
+    idle_state->stalled = false;
+}
+
+TEST_F(AeronCArchiveNoSetupTest, shouldInvokeClientWhileWaitingWhenUsingInvoker)
+{
+    m_invoke_on_idle = true;
+
+    DoSetUp();
+
+    stall_detecting_idle_state_t idle_state = {};
+    aeron_context_t *aeron_ctx;
+
+    ASSERT_EQ_ERR(0, aeron_archive_context_init(&m_ctx));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_control_request_channel(m_ctx, "aeron:udp?endpoint=localhost:8010"));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_control_response_channel(m_ctx, "aeron:udp?endpoint=localhost:0"));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_idle_strategy(m_ctx, stall_detecting_idle, &idle_state));
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_credentials_supplier(
+        m_ctx,
+        encoded_credentials_supplier,
+        nullptr,
+        nullptr,
+        &default_creds_clientd));
+
+    ASSERT_EQ_ERR(0, aeron_context_init(&aeron_ctx));
+    ASSERT_EQ_ERR(0, aeron_context_set_use_conductor_agent_invoker(aeron_ctx, true));
+    ASSERT_EQ_ERR(0, aeron_context_set_dir(aeron_ctx, aeron_archive_context_get_aeron_directory_name(m_ctx)));
+    ASSERT_EQ_ERR(0, aeron_init(&m_aeron, aeron_ctx));
+    ASSERT_EQ_ERR(0, aeron_start(m_aeron));
+    idle_state.aeron = m_aeron;
+
+    ASSERT_EQ_ERR(0, aeron_archive_context_set_aeron(m_ctx, m_aeron));
+    arm_stall_detection(&idle_state);
+    ASSERT_EQ_ERR(0, aeron_archive_connect(&m_archive, m_ctx));
+
+    aeron_publication_t *publication;
+    arm_stall_detection(&idle_state);
+    ASSERT_EQ_ERR(0, aeron_archive_add_recorded_publication(
+        &publication,
+        m_archive,
+        m_recordingChannel.c_str(),
+        m_recordingStreamId));
+    EXPECT_FALSE(idle_state.stalled) << "aeron_archive_add_recorded_publication did not invoke the client";
+
+    aeron_exclusive_publication_t *exclusive_publication;
+    arm_stall_detection(&idle_state);
+    ASSERT_EQ_ERR(0, aeron_archive_add_recorded_exclusive_publication(
+        &exclusive_publication,
+        m_archive,
+        "aeron:udp?endpoint=localhost:3334",
+        m_recordingStreamId));
+    EXPECT_FALSE(idle_state.stalled) << "aeron_archive_add_recorded_exclusive_publication did not invoke the client";
+
+    setupCounters(aeron_publication_session_id(publication));
+    offerMessages(publication);
+    int64_t stop_position = aeron_publication_position(publication);
+    waitUntilCaughtUp(stop_position);
+
+    aeron_archive_replay_params_t replay_params;
+    aeron_archive_replay_params_init(&replay_params);
+    replay_params.position = 0;
+    replay_params.length = stop_position;
+
+    aeron_subscription_t *replay_subscription;
+    arm_stall_detection(&idle_state);
+    ASSERT_EQ_ERR(0, aeron_archive_replay(
+        &replay_subscription,
+        m_archive,
+        m_recording_id_from_counter,
+        m_replayChannel.c_str(),
+        m_replayStreamId,
+        &replay_params));
+    EXPECT_FALSE(idle_state.stalled) << "aeron_archive_replay did not invoke the client";
+
+    aeron_subscription_t *response_replay_subscription;
+    arm_stall_detection(&idle_state);
+    ASSERT_EQ_ERR(0, aeron_archive_replay(
+        &response_replay_subscription,
+        m_archive,
+        m_recording_id_from_counter,
+        "aeron:udp?control-mode=response|control=localhost:10002",
+        m_replayStreamId,
+        &replay_params));
+    EXPECT_FALSE(idle_state.stalled) << "aeron_archive_replay via a response channel did not invoke the client";
+
+    DoTearDown();
+
+    ASSERT_EQ_ERR(0, aeron_close(m_aeron));
+    ASSERT_EQ_ERR(0, aeron_context_close(aeron_ctx));
+}
+
 
 // A test for :ARCHIVE_REPLAY_ALL_AND_STOP
 // If there is an empty recording and if a replay is configured with ARCHIVE_REPLAY_ALL_AND_STOP,
@@ -4581,8 +4770,10 @@ TEST_F(AeronCArchiveTest, shouldExitOnEmptyRecording)
         "aeron:ipc",
         10000));
 
+    int64_t archive_id = aeron_archive_get_archive_id(m_archive);
     int32_t recording_counter_id = getRecordingCounterId(
         aeron_publication_session_id(publication),
+        archive_id,
         counters_reader);
 
     int64_t recording_id = aeron_archive_recording_pos_get_recording_id(
@@ -4812,6 +5003,28 @@ TEST_F(AeronCArchiveTest, shouldNotExitWhenFollowingAnEmptyLiveRecording)
     ASSERT_EQ_ERR(0, aeron_publication_close(publication, nullptr, nullptr));
 }
 
+TEST_F(AeronCArchiveTest, shouldRejectReplayMergeWhenReplayDestinationHasNoEndpoint)
+{
+    connect();
+
+    aeron_subscription_t *subscription = addSubscription("aeron:udp?control-mode=manual", m_recordingStreamId);
+    ASSERT_NE(nullptr, subscription);
+
+    aeron_archive_replay_merge_t *replay_merge = nullptr;
+    ASSERT_EQ(-1, aeron_archive_replay_merge_init(
+        &replay_merge,
+        subscription,
+        m_archive,
+        "aeron:udp?session-id=1",
+        "aeron:udp?control=localhost:23268",
+        "aeron:udp?endpoint=localhost:23267|control=localhost:23265",
+        0,
+        0,
+        aeron_epoch_clock(),
+        REPLAY_MERGE_PROGRESS_TIMEOUT_DEFAULT_MS));
+    ASSERT_THAT(aeron_errmsg(), testing::HasSubstr("replay destination must have an endpoint"));
+}
+
 class AeronArchiveClientNameTest : public AeronCArchiveTestBase, public testing::TestWithParam<std::string>
 {
 };
@@ -4846,7 +5059,7 @@ TEST_F(AeronArchiveClientNameTest, shouldFailIfClientNameIsTooLong)
     ASSERT_EQ_ERR(0, aeron_archive_context_close(m_ctx));
 }
 
-TEST_F(AeronArchiveClientNameTest, shouldMapErrorCodes)
+TEST_F(AeronArchiveNoArchiveTest, shouldMapErrorCodes)
 {
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_GENERIC, aeron_archive_client_map_archive_to_client_error_code(0));
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_ACTIVE_LISTING, aeron_archive_client_map_archive_to_client_error_code(1));
@@ -4867,7 +5080,7 @@ TEST_F(AeronArchiveClientNameTest, shouldMapErrorCodes)
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_INVALID_POSITION, aeron_archive_client_map_archive_to_client_error_code(16));
 }
 
-TEST_F(AeronArchiveClientNameTest, shouldNotMapActualErrorCodes)
+TEST_F(AeronArchiveNoArchiveTest, shouldNotMapActualErrorCodes)
 {
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_GENERIC, aeron_archive_client_map_archive_to_client_error_code(AERON_ARCHIVE_ERROR_CODE_GENERIC));
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_ACTIVE_LISTING, aeron_archive_client_map_archive_to_client_error_code(AERON_ARCHIVE_ERROR_CODE_ACTIVE_LISTING));
@@ -4888,7 +5101,7 @@ TEST_F(AeronArchiveClientNameTest, shouldNotMapActualErrorCodes)
     EXPECT_EQ(AERON_ARCHIVE_ERROR_CODE_INVALID_POSITION, aeron_archive_client_map_archive_to_client_error_code(AERON_ARCHIVE_ERROR_CODE_INVALID_POSITION));
 }
 
-TEST_F(AeronArchiveClientNameTest, shouldHaveErrorMessagesForArchiveErrorCodes)
+TEST_F(AeronArchiveNoArchiveTest, shouldHaveErrorMessagesForArchiveErrorCodes)
 {
     EXPECT_STREQ("generic error, see message", aeron_error_code_str(AERON_ARCHIVE_ERROR_CODE_GENERIC));
     EXPECT_STREQ("an active listing is already running", aeron_error_code_str(AERON_ARCHIVE_ERROR_CODE_ACTIVE_LISTING));
@@ -4907,4 +5120,157 @@ TEST_F(AeronArchiveClientNameTest, shouldHaveErrorMessagesForArchiveErrorCodes)
     EXPECT_STREQ("failed to connect for replication", aeron_error_code_str(AERON_ARCHIVE_ERROR_CODE_REPLICATION_CONNECTION_FAILURE));
     EXPECT_STREQ("recording is empty", aeron_error_code_str(AERON_ARCHIVE_ERROR_CODE_EMPTY_RECORDING));
     EXPECT_STREQ("invalid position", aeron_error_code_str(AERON_ARCHIVE_ERROR_CODE_INVALID_POSITION));
+
+    EXPECT_STREQ("aeron_archive_t reentrant call", aeron_error_code_str(AERON_ARCHIVE_CLIENT_ERROR_REENTRANT_CALL));
+    EXPECT_STREQ("aeron_archive_t not connected", aeron_error_code_str(AERON_ARCHIVE_CLIENT_ERROR_NOT_CONNECTED));
+    EXPECT_STREQ("aeron_archive_t illegal state", aeron_error_code_str(AERON_ARCHIVE_CLIENT_ERROR_ILLEGAL_STATE));
+}
+
+TEST_F(AeronCArchiveTest, shouldReleaseArchiveLockWhenPollingForRecordingSignalsFails)
+{
+    connect();
+
+    // a message with a foreign SBE schema id makes the control response poller fail; it is delivered on a separate
+    // subscription because the archive's control response publication is exclusive to the control session
+    const char *foreign_channel = "aeron:ipc";
+    const int32_t foreign_stream_id = 4321;
+    aeron_subscription_t *foreign_subscription = addSubscription(foreign_channel, foreign_stream_id);
+    aeron_publication_t *foreign_publication = addPublication(foreign_channel, foreign_stream_id);
+
+    uint8_t message[32] = {};
+    const uint16_t foreign_schema_id = 999;
+    std::memcpy(message + 4, &foreign_schema_id, sizeof(foreign_schema_id)); // SBE header: block length, template id, schema id, version
+    while (aeron_publication_offer(foreign_publication, message, sizeof(message), nullptr, nullptr) < 0)
+    {
+        idle();
+    }
+
+    aeron_subscription_t *control_response_subscription = m_archive->control_response_poller->subscription;
+    m_archive->control_response_poller->subscription = foreign_subscription;
+
+    int32_t count = 0;
+    int rc;
+    while (0 == (rc = aeron_archive_poll_for_recording_signals(&count, m_archive)))
+    {
+        idle();
+    }
+
+    m_archive->control_response_poller->subscription = control_response_subscription;
+    ASSERT_EQ(-1, rc);
+    ASSERT_THAT(aeron_errmsg(), testing::HasSubstr("found schema id: 999"));
+
+    // the archive lock is recursive, so only another thread observes a lock left held by the failed call
+    std::atomic<bool> completed(false);
+    std::thread other_thread(
+        [&]()
+        {
+            char buffer[256];
+            aeron_archive_poll_for_error_response(m_archive, buffer, sizeof(buffer));
+            completed = true;
+        });
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!completed && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    const bool completed_in_time = completed;
+    if (!completed_in_time)
+    {
+        aeron_mutex_unlock(&m_archive->lock); // release the lock left held by this thread so the other thread can finish
+    }
+
+    other_thread.join();
+    EXPECT_TRUE(completed_in_time) << "another thread could not use the archive client after the failed poll";
+
+    ASSERT_EQ_ERR(0, aeron_publication_close(foreign_publication, nullptr, nullptr));
+}
+
+TEST_F(AeronArchiveNoArchiveTest, shouldFailContextConcludeIfClientInvokerFailsWithError)
+{
+    uint8_t cnc[10240];
+    memset(cnc, 0, sizeof(cnc));
+
+    auto *cnc_metadata = reinterpret_cast<aeron_cnc_metadata_t *>(cnc);
+    cnc_metadata->to_driver_buffer_length = 1024;
+    cnc_metadata->to_clients_buffer_length = 1024 + AERON_BROADCAST_BUFFER_TRAILER_LENGTH;
+    cnc_metadata->counter_metadata_buffer_length = 4096;
+    cnc_metadata->counter_values_buffer_length = 1024;
+    cnc_metadata->error_log_buffer_length = 1024;
+    cnc_metadata->client_liveness_timeout = static_cast<int64_t>(5) * 1000 * 1000 * 1000;
+    cnc_metadata->file_page_size = AERON_PAGE_MIN_SIZE;
+    cnc_metadata->cnc_version = AERON_CNC_VERSION;
+
+    aeron_context_t *aeron_context = nullptr;
+    ASSERT_EQ(0, aeron_context_init(&aeron_context));
+    ASSERT_NE(nullptr, aeron_context);
+    aeron_context->cnc_map.addr = &cnc;
+    aeron_context->cnc_map.length = sizeof(cnc);
+    aeron_context->use_conductor_agent_invoker = true;
+    aeron_context_set_idle_strategy(aeron_context, "noop");
+    aeron_context_set_idle_strategy_init_args(aeron_context, nullptr);
+    ASSERT_TRUE(aeron_cnc_is_file_length_sufficient(&aeron_context->cnc_map));
+
+    aeron_t *client = nullptr;
+    ASSERT_EQ(0, aeron_alloc((void **)&client, sizeof(aeron_t)));
+    client->context = aeron_context;
+    ASSERT_EQ(0, aeron_client_conductor_init(&client->conductor, aeron_context)) << aeron_errmsg();
+    client->conductor.control_protocol_version = aeron_semantic_version_compose(1, 0, 0);
+    ASSERT_NE(nullptr, client->conductor.command_rb);
+    ASSERT_EQ(0, aeron_agent_init(
+        &client->runner,
+        "aeron-client",
+        client,
+        nullptr,
+        nullptr,
+        [](void *clientd)
+        {
+            return aeron_client_conductor_do_work(&reinterpret_cast<aeron_t *>(clientd)->conductor);
+        },
+        [](void *clientd)
+        {
+            aeron_client_conductor_on_close(&reinterpret_cast<aeron_t *>(clientd)->conductor);
+        },
+        client->context->idle_strategy_func,
+        client->context->idle_strategy_state));
+    EXPECT_EQ(0, aeron_start(client));
+
+    aeron_archive_context_t *context = nullptr;
+    aeron_archive_context_init(&context);
+    context->message_retry_attempts = 1;
+    context->aeron = client;
+    context->owns_aeron_client = false;
+    auto channel = "aeron:ipc?term-length=64k|mtu=1408|sparse=true";
+    aeron_archive_context_set_control_request_channel(context, channel);
+    aeron_archive_context_set_control_response_channel(context, channel);
+
+    struct invoker_data
+    {
+        bool called;
+        aeron_t *client;
+    };
+    invoker_data invoker_data = {};
+    invoker_data.client = client;
+    invoker_data.called = false;
+    auto test_invoker = [](void *clientd)
+    {
+        auto data = reinterpret_cast<struct invoker_data *>(clientd);
+        if (data->called)
+        {
+            data->client->conductor.is_closed = true;
+            data->client->conductor.fatal_error_code = AERON_CLIENT_ERROR_DRIVER_TIMEOUT;
+        }
+        data->called = true;
+    };
+    aeron_archive_context_set_delegating_invoker(context, test_invoker, &invoker_data);
+
+    EXPECT_EQ(-1, aeron_archive_context_conclude(context));
+    EXPECT_EQ(-AERON_CLIENT_ERROR_DRIVER_TIMEOUT, aeron_errcode());
+    EXPECT_THAT(aeron_errmsg(), testing::HasSubstr("(-1000) driver timeout"));
+
+    EXPECT_EQ(0, aeron_close(client));
+    aeron_context->cnc_map.addr = nullptr;
+    EXPECT_EQ(0, aeron_context_close(aeron_context));
+    EXPECT_EQ(0, aeron_archive_context_close(context));
 }

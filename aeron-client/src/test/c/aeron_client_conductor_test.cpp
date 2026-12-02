@@ -1,5 +1,5 @@
 /*
- * Copyright 2014-2025 Real Logic Limited.
+ * Copyright 2014-2026 Real Logic Limited.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "aeron_client_test_utils.h"
+#include "gmock/gmock-matchers.h"
 
 extern "C"
 {
@@ -241,19 +242,12 @@ public:
 
     int doWork(bool updateDriverHeartbeat = true)
     {
-        int work_count;
-
         if (updateDriverHeartbeat)
         {
             aeron_mpsc_rb_consumer_heartbeat_time(&m_to_driver, test_epoch_clock());
         }
 
-        if ((work_count = aeron_client_conductor_do_work(&m_conductor)) < 0)
-        {
-            throw std::runtime_error("error from do_work: " + std::string(aeron_errmsg()));
-        }
-
-        return work_count;
+        return aeron_client_conductor_do_work(&m_conductor);
     }
 
     int doWorkForNs(
@@ -266,7 +260,11 @@ public:
         {
             now_ns += advance_interval_ns;
             now_ms = now_ns / 1000000LL;
-            work_count += doWork(updateDriverHeartbeat);
+            if (doWork(updateDriverHeartbeat) < 0)
+            {
+                return -1;
+            }
+            work_count++;
         }
         while (now_ns < target_ns);
 
@@ -1204,9 +1202,28 @@ TEST_F(ClientConductorTest, shouldCreateServiceIntervalTimeoutError)
     m_conductor.error_handler = save_last_errorcode;
 
     doWork();
-    doWorkForNs(CLIENT_LIVENESS_TIMEOUT + 1, false, CLIENT_LIVENESS_TIMEOUT + 1);
+    ASSERT_EQ(-1, doWorkForNs(CLIENT_LIVENESS_TIMEOUT + 1, false, CLIENT_LIVENESS_TIMEOUT + 1));
 
     ASSERT_EQ(AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT, errorcode);
+    ASSERT_EQ(-AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT, aeron_errcode());
+}
+
+TEST_F(ClientConductorTest, shouldStopPollingAsyncResourceIfConductorIsClosed)
+{
+    aeron_async_add_publication_t *async = nullptr;
+    EXPECT_EQ(aeron_client_conductor_async_add_publication(&async, &m_conductor, URI_RESERVED, STREAM_ID), 0);
+    EXPECT_EQ(AERON_CLIENT_REGISTRATION_STATUS_AWAITING, async->registration_status);
+
+    m_conductor.fatal_error_code = AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT;
+    m_conductor.is_closed = true;
+
+    aeron_publication_t *publication = nullptr;
+    EXPECT_EQ(-1, aeron_client_conductor_async_resource_poll(
+        reinterpret_cast<void **>(&publication), AERON_CLIENT_MANAGED_RESOURCE_TYPE_PUBLICATION, async));
+
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT, aeron_errcode());
+    EXPECT_EQ(AERON_CLIENT_REGISTRATION_STATUS_POLL_COMPLETED, async->registration_status);
+    EXPECT_EQ(0, async->error_code);
 }
 
 TEST_F(ClientConductorTest, shouldCreateDriverTimeoutError)
@@ -1281,11 +1298,12 @@ TEST_F(ClientConductorTest, shouldAddClientInfoToTheHeartbeatCounterLabelUpToMax
 
     doWorkForNs((int64_t)m_context->keepalive_interval_ns * 2, true);
 
-    ASSERT_GT(aeron_counters_reader_counter_label(
-        &m_conductor.counters_reader, counter_id, counterLabel, sizeof(counterLabel)), label.length());
+    const int label_length = aeron_counters_reader_counter_label(
+        &m_conductor.counters_reader, counter_id, counterLabel, sizeof(counterLabel));
+    ASSERT_EQ(AERON_COUNTER_MAX_LABEL_LENGTH, label_length);
     ASSERT_EQ(
-        label + std::string(" name=test").append(366, 'p'),
-        std::string(counterLabel));
+        label + std::string(" name=test").append(367, 'p'),
+        std::string(counterLabel, (size_t)label_length));
 }
 
 TEST_F(ClientConductorTest, shouldAddStaticCounterSuccessfully)
@@ -1481,7 +1499,7 @@ TEST_F(ClientConductorTest, shouldRejectCloseHandlerIfClosed)
     aeron_on_close_client_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_add_close_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 TEST_F(ClientConductorTest, shouldRejectRemoveCloseHandlerIfClosed)
@@ -1492,7 +1510,7 @@ TEST_F(ClientConductorTest, shouldRejectRemoveCloseHandlerIfClosed)
     aeron_on_close_client_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_remove_close_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 TEST_F(ClientConductorTest, shouldRejectAddAvailableCounterHandlerIfClosed)
@@ -1503,7 +1521,7 @@ TEST_F(ClientConductorTest, shouldRejectAddAvailableCounterHandlerIfClosed)
     aeron_on_available_counter_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_add_available_counter_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 TEST_F(ClientConductorTest, shouldRejectRemoveAvailableCounterHandlerIfClosed)
@@ -1514,7 +1532,7 @@ TEST_F(ClientConductorTest, shouldRejectRemoveAvailableCounterHandlerIfClosed)
     aeron_on_available_counter_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_remove_available_counter_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 TEST_F(ClientConductorTest, shouldRejectAddUnavailableCounterHandlerIfClosed)
@@ -1525,7 +1543,7 @@ TEST_F(ClientConductorTest, shouldRejectAddUnavailableCounterHandlerIfClosed)
     aeron_on_unavailable_counter_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_add_unavailable_counter_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 TEST_F(ClientConductorTest, shouldRejectRemoveUnavailableCounterHandlerIfClosed)
@@ -1536,7 +1554,7 @@ TEST_F(ClientConductorTest, shouldRejectRemoveUnavailableCounterHandlerIfClosed)
     aeron_on_unavailable_counter_pair_t pair = {};
 
     EXPECT_EQ(-1, aeron_remove_unavailable_counter_handler(&aeron, &pair));
-    EXPECT_EQ(EPERM, aeron_errcode());
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
 }
 
 class ClientConductorIsLengthSufficientTest : public testing::TestWithParam<std::tuple<aeron_mapped_file_t*, bool>>
@@ -2568,4 +2586,30 @@ TEST_F(ClientConductorTest, shouldDrainQueuedRemoveCmdsFromProducerThreadOnClose
     EXPECT_EQ(offers_succeeded.load(), callbacks_fired.load())
         << "Every successfully-offered cmd must have had its on_complete fired "
            "(either by doWork during the burst or by the close-time drain).";
+}
+
+TEST_F(ClientConductorTest, shouldFailWithErrorTerminatingIfMarkedAsTerminating)
+{
+    m_conductor.invoker_mode = true;
+    m_conductor.fatal_error_code = AERON_CLIENT_ERROR_CONDUCTOR_SERVICE_TIMEOUT;
+    m_conductor.is_closed = true;
+
+    aeron_err_clear();
+
+    EXPECT_EQ(-1, aeron_client_conductor_do_work(&m_conductor));
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
+    EXPECT_THAT(aeron_errmsg(), testing::HasSubstr("a non-recoverable error 'client service timeout' (1002) has occurred."));
+}
+
+TEST_F(ClientConductorTest, shouldFailWithErrorClosedIfMarkedAsClosed)
+{
+    m_conductor.invoker_mode = true;
+    m_conductor.fatal_error_code = 0;
+    m_conductor.is_closed = true;
+
+    aeron_err_clear();
+
+    EXPECT_EQ(-1, aeron_client_conductor_do_work(&m_conductor));
+    EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
+    EXPECT_THAT(aeron_errmsg(), testing::HasSubstr("aeron_client_conductor_t was closed and must be discarded"));
 }

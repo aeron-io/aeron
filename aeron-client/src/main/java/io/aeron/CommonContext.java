@@ -555,6 +555,22 @@ public class CommonContext implements Cloneable
      */
     public static final String THREAD_NAMING_DEFAULT = THREAD_NAMING_CLASSIC;
 
+    /**
+     * Property name to treat the requested CPU affinities of all threads as offsets
+     * into the effective cgroup cpuset, rather than as raw CPU ids, and to validate that cpuset.
+     */
+    @Config(defaultType = DefaultType.BOOLEAN, defaultBoolean = false)
+    public static final String THREAD_AFFINITY_USE_CPUSET_OFFSETS_PROP_NAME =
+        "aeron.thread.affinity.use.cpuset.offsets";
+
+    /**
+     * Property name to fail with a {@link io.aeron.exceptions.ConfigurationException} instead of warning when the
+     * CPU affinity and topology validation of all threads finds a problem.
+     */
+    @Config(defaultType = DefaultType.BOOLEAN, defaultBoolean = false)
+    public static final String THREAD_AFFINITY_FAIL_ON_VALIDATION_ERRORS_PROP_NAME =
+        "aeron.thread.affinity.fail.on.validation.errors";
+
     static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSZ");
 
     static final DateTimeFormatter FILE_NAME_FORMATTER = DateTimeFormatter.ofPattern("uuuu-MM-dd-HH-mm-ss-SSSSSSZ");
@@ -587,6 +603,52 @@ public class CommonContext implements Cloneable
             case THREAD_NAMING_NEW -> newName;
             default -> throw new IllegalArgumentException("Unknown thread naming mode: " + mode);
         };
+    }
+
+    /**
+     * Should the requested CPU affinities of all threads be treated as offsets into the effective cgroup cpuset.
+     *
+     * @return true if the CPU affinities are offsets into the effective cgroup cpuset.
+     * @see #THREAD_AFFINITY_USE_CPUSET_OFFSETS_PROP_NAME
+     */
+    public static boolean threadAffinityUseCpusetOffsets()
+    {
+        return threadAffinityUseCpusetOffsets(System.getProperties());
+    }
+
+    /**
+     * Should the requested CPU affinities of all threads be treated as offsets into the effective cgroup cpuset.
+     *
+     * @param properties to read the configuration from.
+     * @return true if the CPU affinities are offsets into the effective cgroup cpuset.
+     * @see #THREAD_AFFINITY_USE_CPUSET_OFFSETS_PROP_NAME
+     */
+    public static boolean threadAffinityUseCpusetOffsets(final Properties properties)
+    {
+        return getBoolean(properties, THREAD_AFFINITY_USE_CPUSET_OFFSETS_PROP_NAME);
+    }
+
+    /**
+     * Indicates if CPU affinity and topology warnings be treated as errors.
+     *
+     * @return true if warnings should be treated as errors.
+     * @see #THREAD_AFFINITY_FAIL_ON_VALIDATION_ERRORS_PROP_NAME
+     */
+    public static boolean threadAffinityFailOnValidationErrors()
+    {
+        return threadAffinityFailOnValidationErrors(System.getProperties());
+    }
+
+    /**
+     * Indicates if CPU affinity and topology warnings be treated as errors.
+     *
+     * @param properties to read the configuration from.
+     * @return true if warnings should be treated as errors.
+     * @see #THREAD_AFFINITY_FAIL_ON_VALIDATION_ERRORS_PROP_NAME
+     */
+    public static boolean threadAffinityFailOnValidationErrors(final Properties properties)
+    {
+        return getBoolean(properties, THREAD_AFFINITY_FAIL_ON_VALIDATION_ERRORS_PROP_NAME);
     }
 
     /**
@@ -683,6 +745,7 @@ public class CommonContext implements Cloneable
     private static final PrintStream NO_OP_LOGGER = new PrintStream(
         new OutputStream()
         {
+            @Override
             public void write(final int b)
             {
                 // No-op
@@ -772,6 +835,7 @@ public class CommonContext implements Cloneable
      *
      * @return a shallow copy of the object.
      */
+    @Override
     public CommonContext clone()
     {
         try
@@ -1676,6 +1740,7 @@ public class CommonContext implements Cloneable
             this.userErrorHandler = userErrorHandler;
         }
 
+        @Override
         public void close()
         {
             loggingErrorHandler.close();
@@ -1685,6 +1750,7 @@ public class CommonContext implements Cloneable
             }
         }
 
+        @Override
         public void onError(final Throwable throwable)
         {
             loggingErrorHandler.onError(throwable);

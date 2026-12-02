@@ -1,0 +1,97 @@
+import io.aeron.build.MainSourcesVariant
+
+/*
+ * Copyright 2014-2025 Real Logic Limited.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+plugins {
+    id 'aeron.java-conventions'
+    id 'aeron.test-conventions'
+    id 'aeron.javadoc-conventions'
+    id 'aeron.publishing'
+    id 'com.gradleup.shadow'
+}
+
+// Projects whose main sources are bundled into the aeron-all sources jar.
+configurations.dependencyScope('bundledSource')
+configurations.resolvable('bundledSourcePath') {
+    extendsFrom(configurations.bundledSource)
+    MainSourcesVariant.request(it, objects)
+}
+
+dependencies {
+    implementation project(':aeron-cluster')
+    implementation project(':aeron-samples')
+    javadocSource project(':aeron-annotations')
+    javadocSource project(':aeron-client')
+    javadocSource project(':aeron-driver')
+    javadocSource project(':aeron-archive')
+    javadocSource project(':aeron-cluster')
+    javadocSource project(':aeron-samples')
+    bundledSource project(':aeron-client')
+    bundledSource project(':aeron-driver')
+    bundledSource project(':aeron-archive')
+    bundledSource project(':aeron-cluster')
+    bundledSource project(':aeron-samples')
+}
+
+shadowJar {
+    archiveClassifier.set('')
+
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE // exclude duplicate files by default
+
+    mergeServiceFiles('META-INF/services') // merge service files into a single file
+    filesMatching('META-INF/services/**') {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE // copy all services across
+    }
+
+    manifest.attributes(
+        'Automatic-Module-Name': 'io.aeron.all',
+        'Implementation-Title': 'Aeron',
+        'Implementation-Vendor': 'Adaptive Financial Consulting Limited',
+        'Implementation-Version': project.version
+    )
+
+    relocate 'org.HdrHistogram', 'io.aeron.shadow.org.HdrHistogram'
+}
+
+// aeron-all has no sources of its own, so its jar is the shadow jar. The plain jar would be empty and write to the same
+// file, so neither task could ever be up to date. The jar task still builds the shadow jar, for anyone who runs it.
+tasks.named('jar') {
+    enabled = false
+    dependsOn shadowJar
+}
+
+tasks.register('sourcesJar', Jar) {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE // exclude duplicate files by default
+    archiveClassifier.set('sources')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE // exclude duplicate files by default
+    from configurations.bundledSourcePath.incoming.files
+}
+
+tasks.register('javadocJar', Jar) {
+    dependsOn 'javadoc'
+    archiveClassifier.set('javadoc')
+    from javadoc.destinationDir
+}
+
+publishing {
+    publications {
+        aeronAll(MavenPublication) {
+            artifact shadowJar
+            artifact sourcesJar
+            artifact javadocJar
+        }
+    }
+}

@@ -18,9 +18,7 @@
 #define AERON_IMAGE_H
 
 #include <algorithm>
-#include <array>
 #include <vector>
-#include <atomic>
 #include <cassert>
 #include <functional>
 #include <memory>
@@ -78,7 +76,7 @@ typedef std::function<ControlledPollAction(
 
 
 template<typename H>
-static void doPoll(void *clientd, const std::uint8_t *buffer, std::size_t length, aeron_header_t *header)
+static void doPoll(void *clientd, const std::uint8_t *buffer, std::size_t length, aeron_header_t *header) noexcept
 {
     H &handler = *reinterpret_cast<H *>(clientd);
     AtomicBuffer atomicBuffer(const_cast<std::uint8_t *>(buffer), length);
@@ -88,7 +86,7 @@ static void doPoll(void *clientd, const std::uint8_t *buffer, std::size_t length
 
 template<typename H>
 static aeron_controlled_fragment_handler_action_t doControlledPoll(
-    void *clientd, const std::uint8_t *buffer, std::size_t length, aeron_header_t *header)
+    void *clientd, const std::uint8_t *buffer, std::size_t length, aeron_header_t *header) noexcept
 {
     H &handler = *reinterpret_cast<H *>(clientd);
     AtomicBuffer atomicBuffer(const_cast<std::uint8_t *>(buffer), length);
@@ -100,7 +98,7 @@ static aeron_controlled_fragment_handler_action_t doControlledPoll(
 
 template<typename H>
 static void doBlockPoll(
-    void *clientd, const std::uint8_t *buffer, std::size_t length, std::int32_t session_id, std::int32_t term_id)
+    void *clientd, const std::uint8_t *buffer, std::size_t length, std::int32_t session_id, std::int32_t term_id) noexcept
 {
     H &handler = *reinterpret_cast<H *>(clientd);
     AtomicBuffer atomicBuffer(const_cast<std::uint8_t *>(buffer), length);
@@ -120,6 +118,8 @@ public:
     typedef std::vector<std::shared_ptr<Image>> list_t;
     typedef std::shared_ptr<Image> *array_t;
 
+    Image() = default;
+
     Image(aeron_subscription_t *subscription, aeron_image_t *image) :
         m_subscription(subscription), m_image(image), m_sourceIdentity()
     {
@@ -130,7 +130,80 @@ public:
 
     ~Image()
     {
-        aeron_image_release(m_image);
+        if (nullptr != m_subscription && nullptr != m_image)
+        {
+            aeron_subscription_image_release(m_subscription, m_image);
+        }
+    }
+
+    Image(const Image& other) :
+        m_subscription(other.m_subscription), m_image(other.m_image), m_constants(other.m_constants), m_sourceIdentity(other.m_sourceIdentity)
+    {
+        if (nullptr != m_subscription && nullptr != m_image)
+        {
+            aeron_subscription_image_retain(m_subscription, m_image);
+        }
+    }
+
+    Image& operator=(const Image& other)
+    {
+        if (this == &other)
+        {
+            return *this;
+        }
+
+        std::string copiedSourceIdentity = other.m_sourceIdentity;
+
+        if (nullptr != m_subscription && nullptr != m_image)
+        {
+            aeron_subscription_image_release(m_subscription, m_image);
+        }
+
+        m_subscription = other.m_subscription;
+        m_image = other.m_image;
+        m_constants = other.m_constants;
+        m_sourceIdentity = std::move(copiedSourceIdentity);
+
+        if (nullptr != m_subscription && nullptr != m_image)
+        {
+            aeron_subscription_image_retain(m_subscription, m_image);
+        }
+
+        return *this;
+    }
+
+    Image(Image&& other) noexcept :
+        m_subscription(other.m_subscription), m_image(other.m_image), m_constants(other.m_constants), m_sourceIdentity(std::move(other.m_sourceIdentity))
+    {
+        other.m_subscription = nullptr;
+        other.m_image = nullptr;
+        other.m_constants = {};
+        other.m_sourceIdentity.clear();
+    }
+
+    Image& operator=(Image&& other) noexcept
+    {
+        if (this == &other)
+        {
+            return *this;
+        }
+
+        if (nullptr != m_subscription && nullptr != m_image)
+        {
+            aeron_subscription_image_release(m_subscription, m_image);
+        }
+
+        m_subscription = other.m_subscription;
+        m_image = other.m_image;
+        m_constants = other.m_constants;
+        m_sourceIdentity = std::move(other.m_sourceIdentity);
+
+        other.m_subscription = nullptr;
+        other.m_image = nullptr;
+        other.m_constants = {};
+        other.m_sourceIdentity.clear();
+
+        return *this;
     }
 
     /**
@@ -181,7 +254,10 @@ public:
     inline std::int64_t subscriptionRegistrationId() const
     {
         aeron_subscription_constants_t constants;
-        aeron_subscription_constants(m_subscription, &constants);
+        if (aeron_subscription_constants(m_subscription, &constants) < 0)
+        {
+            AERON_MAP_ERRNO_TO_SOURCED_EXCEPTION_AND_THROW;
+        }
         return constants.registration_id;
     }
 
@@ -210,9 +286,9 @@ public:
      *
      * @return source identity of the sending publisher as an abstract concept appropriate for the media.
      */
-    inline std::string sourceIdentity() const
+    inline const std::string &sourceIdentity() const
     {
-        return m_constants.source_identity;
+        return m_sourceIdentity;
     }
 
     /**
@@ -225,6 +301,11 @@ public:
         return aeron_image_is_closed(m_image);
     }
 
+    /**
+     * Was the associated publication revoked?
+     *
+     * @return true if the associated publication was revoked.
+     */
     inline bool isPublicationRevoked() const
     {
         return aeron_image_is_publication_revoked(m_image);
@@ -274,7 +355,13 @@ public:
      */
     inline std::int64_t endOfStreamPosition() const
     {
-        return aeron_image_end_of_stream_position(m_image);
+        std::int64_t position = aeron_image_end_of_stream_position(m_image);
+        if (position < 0)
+        {
+            AERON_MAP_ERRNO_TO_SOURCED_EXCEPTION_AND_THROW;
+        }
+
+        return position;
     }
 
     inline void reject(std::string reason)

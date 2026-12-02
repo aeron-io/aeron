@@ -17,13 +17,11 @@
 #define AERON_CONCURRENT_ATOMIC_COUNTER_H
 
 #include <cstdint>
-#include <memory>
 
+extern "C"
+{
 #include "aeronc.h"
-
-#include "util/Index.h"
-#include "concurrent/AtomicBuffer.h"
-#include "concurrent/CountersReader.h"
+}
 
 namespace aeron { namespace concurrent {
 
@@ -44,10 +42,7 @@ public:
 
     ~AtomicCounter()
     {
-        if (nullptr != m_counter)
-        {
-            aeron_counter_close(m_counter, nullptr, nullptr);
-        }
+        close();
     }
 
     inline std::int32_t id() const
@@ -118,6 +113,15 @@ protected:
     aeron_counter_t *counter() const
     {
         return m_counter;
+    }
+
+    void close()
+    {
+        if (nullptr != m_counter)
+        {
+            aeron_counter_close(m_counter, nullptr, nullptr);
+            m_counter = nullptr;
+        }
     }
 
 private:

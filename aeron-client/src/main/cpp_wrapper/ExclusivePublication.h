@@ -317,7 +317,10 @@ public:
      *
      * @return status code for this channel
      */
-    std::int64_t channelStatus() const;
+    std::int64_t channelStatus() const
+    {
+        return aeron_exclusive_publication_channel_status(m_publication);
+    }
 
     /**
      * Fetches the local socket addresses for this publication. If the channel is not
@@ -346,12 +349,16 @@ public:
         iov.iov_base = buffer;
         iov.iov_len = sizeof(buffer);
 
-        if (aeron_exclusive_publication_local_sockaddrs(m_publication, &iov, 1) < 0)
+        const int addressCount = aeron_exclusive_publication_local_sockaddrs(m_publication, &iov, 1);
+        if (addressCount < 0)
         {
             AERON_MAP_ERRNO_TO_SOURCED_EXCEPTION_AND_THROW;
         }
 
-        localAddresses.push_back(std::string(reinterpret_cast<char *>(buffer)));
+        if (addressCount > 0)
+        {
+            localAddresses.push_back(std::string(reinterpret_cast<char *>(buffer)));
+        }
 
         return localAddresses;
     }
@@ -806,7 +813,8 @@ private:
     std::string m_channel = {};
     std::unordered_map<std::int64_t, AsyncDestination *> m_pendingDestinations = {};
 
-    static std::int64_t reservedValueSupplierCallback(void *clientd, std::uint8_t *buffer, std::size_t frame_length)
+    static std::int64_t reservedValueSupplierCallback(
+        void *clientd, std::uint8_t *buffer, std::size_t frame_length) noexcept
     {
         on_reserved_value_supplier_t &supplier = *static_cast<on_reserved_value_supplier_t *>(clientd);
         AtomicBuffer atomicBuffer(buffer, frame_length);

@@ -297,7 +297,6 @@ int aeron_network_publication_create(
     _pub->has_sender_released = false;
     _pub->has_received_unicast_eos = false;
 
-    _pub->short_sends_counter = aeron_system_counter_addr(system_counters, AERON_SYSTEM_COUNTER_SHORT_SENDS);
     _pub->heartbeats_sent_counter = aeron_system_counter_addr(system_counters, AERON_SYSTEM_COUNTER_HEARTBEATS_SENT);
     _pub->sender_flow_control_limits_counter = aeron_system_counter_addr(
         system_counters, AERON_SYSTEM_COUNTER_SENDER_FLOW_CONTROL_LIMITS);
@@ -377,12 +376,9 @@ static int aeron_network_publication_do_send(
     }
 }
 
-int aeron_network_publication_setup_message_check(
+void aeron_network_publication_setup_message_check(
     aeron_network_publication_t *publication, int64_t now_ns, int32_t active_term_id, int32_t term_offset)
 {
-    int result = 0;
-    int64_t bytes_sent = 0;
-
     if (now_ns > (publication->time_of_last_setup_ns + AERON_NETWORK_PUBLICATION_SETUP_TIMEOUT_NS))
     {
         uint8_t setup_buffer[sizeof(aeron_setup_header_t)];
@@ -422,13 +418,8 @@ int aeron_network_publication_setup_message_check(
                 *publication->snd_pos_position.value_addr);
         }
 
-        if (0 <= (result = aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent)))
-        {
-            if (bytes_sent < (int64_t)iov.iov_len)
-            {
-                aeron_counter_increment(publication->short_sends_counter);
-            }
-        }
+        int64_t bytes_sent = 0;
+        aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent);
 
         publication->time_of_last_setup_ns = now_ns;
 
@@ -439,8 +430,6 @@ int aeron_network_publication_setup_message_check(
             publication->is_setup_elicited = false;
         }
     }
-
-    return result;
 }
 
 int aeron_network_publication_heartbeat_message_check(
@@ -451,7 +440,6 @@ int aeron_network_publication_heartbeat_message_check(
     bool is_end_of_stream)
 {
     int result = 0;
-    int64_t bytes_sent = 0;
 
     if (publication->has_initial_connection &&
         now_ns > (publication->time_of_last_data_or_heartbeat_ns + AERON_NETWORK_PUBLICATION_HEARTBEAT_TIMEOUT_NS))
@@ -472,7 +460,6 @@ int aeron_network_publication_heartbeat_message_check(
 
         uint8_t heartbeat_buffer[sizeof(aeron_data_header_t)];
         aeron_data_header_t *data_header = (aeron_data_header_t *)heartbeat_buffer;
-        struct iovec iov;
 
         data_header->frame_header.frame_length = 0;
         data_header->frame_header.version = AERON_FRAME_HEADER_VERSION;
@@ -484,17 +471,13 @@ int aeron_network_publication_heartbeat_message_check(
         data_header->term_id = active_term_id;
         data_header->reserved_value = 0l;
 
+        struct iovec iov;
         iov.iov_base = heartbeat_buffer;
         iov.iov_len = sizeof(aeron_data_header_t);
 
-        if (0 <= (result = aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent)))
-        {
-            result = (int)bytes_sent;
-            if (bytes_sent < (int64_t)iov.iov_len)
-            {
-                aeron_counter_increment(publication->short_sends_counter);
-            }
-        }
+        int64_t bytes_sent = 0;
+        aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent);
+        result = (int)bytes_sent;
 
         aeron_counter_increment_release(publication->heartbeats_sent_counter);
         publication->time_of_last_data_or_heartbeat_ns = now_ns;
@@ -508,7 +491,7 @@ int aeron_network_publication_send_data(
 {
     const int32_t term_length = publication->term_length_mask + 1;
     const size_t max_vlen = publication->max_messages_per_send;
-    int result = 0, vlen = 0;
+    int vlen = 0;
     int64_t bytes_sent = 0;
     int64_t available_window = aeron_counter_get_plain(publication->snd_lmt_position.value_addr) - snd_pos;
     int64_t highest_pos = snd_pos;
@@ -554,16 +537,12 @@ int aeron_network_publication_send_data(
 
     if (vlen > 0)
     {
-        result = aeron_network_publication_do_send(publication, iov, vlen, &bytes_sent);
-        if (result == vlen) /* assume that a partial send from a broken stack will also move the snd-pos */
+        int result = aeron_network_publication_do_send(publication, iov, vlen, &bytes_sent);
+        if (vlen == result) /* assume that a partial send from a broken stack will also move the snd-pos */
         {
             publication->time_of_last_data_or_heartbeat_ns = now_ns;
             publication->track_sender_limits = true;
             aeron_counter_set_release(publication->snd_pos_position.value_addr, highest_pos);
-        }
-        else if (result >= 0)
-        {
-            aeron_counter_increment(publication->short_sends_counter);
         }
     }
     else if (publication->track_sender_limits && available_window <= 0)
@@ -573,7 +552,7 @@ int aeron_network_publication_send_data(
         publication->track_sender_limits = false;
     }
 
-    return result < 0 ? result : (int)bytes_sent;
+    return (int)bytes_sent;
 }
 
 int aeron_network_publication_send(aeron_network_publication_t *publication, int64_t now_ns)
@@ -585,18 +564,10 @@ int aeron_network_publication_send(aeron_network_publication_t *publication, int
 
     if (!publication->has_initial_connection || publication->is_setup_elicited)
     {
-        if (aeron_network_publication_setup_message_check(publication, now_ns, active_term_id, term_offset) < 0)
-        {
-            return -1;
-        }
+        aeron_network_publication_setup_message_check(publication, now_ns, active_term_id, term_offset);
     }
 
     int bytes_sent = aeron_network_publication_send_data(publication, now_ns, snd_pos, term_offset);
-    if (bytes_sent < 0)
-    {
-        return -1;
-    }
-
     if (0 == bytes_sent)
     {
         bool is_end_of_stream;
@@ -604,10 +575,6 @@ int aeron_network_publication_send(aeron_network_publication_t *publication, int
 
         bytes_sent = aeron_network_publication_heartbeat_message_check(
             publication, now_ns, active_term_id, term_offset, is_end_of_stream);
-        if (bytes_sent < 0)
-        {
-            return -1;
-        }
 
         bool has_spies;
         AERON_GET_ACQUIRE(has_spies, publication->has_spies);
@@ -660,7 +627,7 @@ int aeron_network_publication_resend(void *clientd, int32_t term_id, int32_t ter
         size_t index = aeron_logbuffer_index_by_position(resend_position, publication->position_bits_to_shift);
         size_t remaining_bytes = length;
         int32_t bytes_sent = 0;
-        int32_t total_bytes_sent = 0;
+        int64_t total_bytes_sent = 0;
         int32_t offset = term_offset;
 
         do
@@ -683,25 +650,14 @@ int aeron_network_publication_resend(void *clientd, int32_t term_id, int32_t ter
             iov.iov_base = ptr;
             iov.iov_len = (uint32_t)available;
             int64_t msg_bytes_sent = 0;
-
-            int sendmsg_result = aeron_network_publication_do_send(publication, &iov, 1, &msg_bytes_sent);
-            if (0 <= sendmsg_result)
+            if (0 == aeron_network_publication_do_send(publication, &iov, 1, &msg_bytes_sent))
             {
-                if (msg_bytes_sent < (int64_t)iov.iov_len)
-                {
-                    aeron_counter_increment(publication->short_sends_counter);
-                    break;
-                }
-            }
-            else
-            {
-                result = -1;
                 break;
             }
 
             bytes_sent = available + padding;
-            total_bytes_sent += bytes_sent;
             remaining_bytes -= bytes_sent;
+            total_bytes_sent += msg_bytes_sent;
         }
         while (remaining_bytes > 0);
 
@@ -894,8 +850,6 @@ void aeron_network_publication_on_rttm(
     {
         uint8_t rttm_reply_buffer[sizeof(aeron_rttm_header_t)];
         aeron_rttm_header_t *rttm_out_header = (aeron_rttm_header_t *)rttm_reply_buffer;
-        struct iovec iov;
-        int64_t bytes_sent;
 
         rttm_out_header->frame_header.frame_length = sizeof(aeron_rttm_header_t);
         rttm_out_header->frame_header.version = AERON_FRAME_HEADER_VERSION;
@@ -907,16 +861,12 @@ void aeron_network_publication_on_rttm(
         rttm_out_header->reception_delta = 0;
         rttm_out_header->receiver_id = rttm_in_header->receiver_id;
 
+        struct iovec iov;
         iov.iov_base = rttm_reply_buffer;
         iov.iov_len = sizeof(aeron_rttm_header_t);
+        int64_t bytes_sent = 0;
 
-        if (0 <= aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent))
-        {
-            if (bytes_sent < (int64_t)iov.iov_len)
-            {
-                aeron_counter_increment(publication->short_sends_counter);
-            }
-        }
+        aeron_network_publication_do_send(publication, &iov, 1, &bytes_sent);
     }
 }
 
@@ -1118,7 +1068,7 @@ bool aeron_network_publication_spies_finished_consuming(
 }
 
 void aeron_network_publication_check_untethered_subscriptions(
-    aeron_driver_conductor_t *conductor, aeron_network_publication_t *publication, int64_t now_ns)
+    aeron_driver_conductor_t *conductor, aeron_network_publication_t *publication, int64_t now_ns, bool allow_rejoin)
 {
     const int64_t sender_position = aeron_counter_get_acquire(publication->snd_pos_position.value_addr);
     int64_t term_window_length = publication->term_window_length;
@@ -1170,7 +1120,7 @@ void aeron_network_publication_check_untethered_subscriptions(
                 case AERON_SUBSCRIPTION_TETHER_LINGER:
                     if (now_ns > (tetherable_position->time_of_last_update_ns + linger_timeout_ns))
                     {
-                        if (tetherable_position->is_rejoin)
+                        if (allow_rejoin && tetherable_position->is_rejoin)
                         {
                             aeron_driver_subscribable_state(
                                 subscribable,
@@ -1201,30 +1151,49 @@ void aeron_network_publication_check_untethered_subscriptions(
                     break;
 
                 case AERON_SUBSCRIPTION_TETHER_RESTING:
-                    if (now_ns > (tetherable_position->time_of_last_update_ns + resting_timeout_ns))
+                    if (allow_rejoin)
                     {
-                        aeron_counter_set_release(tetherable_position->value_addr, sender_position);
+                        if (now_ns > (tetherable_position->time_of_last_update_ns + resting_timeout_ns))
+                        {
+                            aeron_counter_set_release(tetherable_position->value_addr, sender_position);
 
-                        aeron_driver_conductor_on_available_image(
-                            conductor,
-                            publication->conductor_fields.managed_resource.registration_id,
-                            publication->stream_id,
-                            publication->session_id,
-                            publication->log_file_name,
-                            publication->log_file_name_length,
-                            tetherable_position->counter_id,
-                            tetherable_position->subscription_registration_id,
-                            AERON_IPC_CHANNEL,
-                            AERON_IPC_CHANNEL_LEN);
+                            aeron_driver_conductor_on_available_image(
+                                conductor,
+                                publication->conductor_fields.managed_resource.registration_id,
+                                publication->stream_id,
+                                publication->session_id,
+                                publication->log_file_name,
+                                publication->log_file_name_length,
+                                tetherable_position->counter_id,
+                                tetherable_position->subscription_registration_id,
+                                AERON_IPC_CHANNEL,
+                                AERON_IPC_CHANNEL_LEN);
 
+                            aeron_driver_subscribable_state(
+                                subscribable,
+                                tetherable_position,
+                                AERON_SUBSCRIPTION_TETHER_ACTIVE,
+                                now_ns,
+                                publication->stream_id,
+                                publication->session_id,
+                                publication->log.untethered_subscription_state_change);
+                        }
+                    }
+                    else
+                    {
                         aeron_driver_subscribable_state(
                             subscribable,
                             tetherable_position,
-                            AERON_SUBSCRIPTION_TETHER_ACTIVE,
+                            AERON_SUBSCRIPTION_TETHER_CLOSED,
                             now_ns,
                             publication->stream_id,
                             publication->session_id,
                             publication->log.untethered_subscription_state_change);
+
+                        if (0 == aeron_counters_manager_free(&conductor->counters_manager, tetherable_position->counter_id))
+                        {
+                            tetherable_position->counter_id = AERON_NULL_COUNTER_ID; // prevent double free
+                        }
                     }
                     break;
 
@@ -1274,7 +1243,7 @@ void aeron_network_publication_on_time_event(
             }
             else
             {
-                aeron_network_publication_check_untethered_subscriptions(conductor, publication, now_ns);
+                aeron_network_publication_check_untethered_subscriptions(conductor, publication, now_ns, true);
 
                 aeron_network_publication_update_connected_status(
                         publication, aeron_network_publication_has_subscribers(publication));
@@ -1296,6 +1265,8 @@ void aeron_network_publication_on_time_event(
 
         case AERON_NETWORK_PUBLICATION_STATE_DRAINING:
         {
+            aeron_network_publication_check_untethered_subscriptions(conductor, publication, now_ns, false);
+
             const int64_t producer_position = aeron_network_publication_producer_position(publication);
             aeron_counter_set_release(publication->pub_pos_position.value_addr, producer_position);
 
@@ -1364,6 +1335,11 @@ void aeron_network_publication_add_subscriber_hook(void *clientd, volatile int64
 void aeron_network_publication_remove_subscriber_hook(void *clientd, volatile int64_t *value_addr)
 {
     aeron_network_publication_t *publication = (aeron_network_publication_t *)clientd;
+    int64_t consumer_position = aeron_counter_get_acquire(value_addr);
+    if (consumer_position > publication->conductor_fields.max_spy_position)
+    {
+        AERON_SET_RELEASE(publication->conductor_fields.max_spy_position, consumer_position);
+    }
 
     if (1 == aeron_driver_subscribable_working_position_count(&publication->conductor_fields.subscribable))
     {

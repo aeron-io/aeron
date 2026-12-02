@@ -40,6 +40,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.concurrent.atomic.AtomicLong;
+
+import static io.aeron.Aeron.NULL_VALUE;
 import static io.aeron.cluster.ClusterTestConstants.CLUSTER_MEMBERS;
 import static io.aeron.cluster.ClusterTestConstants.INGRESS_ENDPOINTS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -228,6 +231,25 @@ class ClusterNodeTest
         ClusterTests.failOnClusterError();
     }
 
+    @Test
+    @InterruptAfter(10)
+    void shouldTerminateServiceWhenServiceClientTimesOut()
+    {
+        final AtomicLong clockOffsetMs = new AtomicLong();
+        final ClusteredServiceContainer.Context containerCtx = new ClusteredServiceContainer.Context()
+            .clusteredService(new StubClusteredService())
+            .epochClock(() -> System.currentTimeMillis() + clockOffsetMs.get());
+
+        container = ClusteredServiceContainer.launch(containerCtx);
+        aeronCluster = connectToCluster(null);
+
+        // step the service's clock past the driver timeout, as after a process stall
+        clockOffsetMs.set(containerCtx.aeron().context().driverTimeoutMs() + 1);
+
+        // the service marks itself terminated once it has closed
+        Tests.await(() -> NULL_VALUE == containerCtx.clusterMarkFile().activityTimestampVolatile());
+    }
+
     private void offerMessage(final ExpandableArrayBuffer msgBuffer, final String msg)
     {
         while (aeronCluster.offer(msgBuffer, 0, msg.length()) < 0)
@@ -251,6 +273,7 @@ class ClusterNodeTest
     {
         final ClusteredService clusteredService = new StubClusteredService()
         {
+            @Override
             public void onSessionMessage(
                 final ClientSession session,
                 final long timestamp,
@@ -278,6 +301,7 @@ class ClusterNodeTest
             private int nextCorrelationId;
             private String msg;
 
+            @Override
             public void onSessionMessage(
                 final ClientSession session,
                 final long timestamp,
@@ -297,6 +321,7 @@ class ClusterNodeTest
                 }
             }
 
+            @Override
             public void onTimerEvent(final long correlationId, final long timestamp)
             {
                 final String responseMsg = msg + "-scheduled";
@@ -318,6 +343,7 @@ class ClusterNodeTest
     {
         final ClusteredService clusteredService = new StubClusteredService()
         {
+            @Override
             public void onSessionMessage(
                 final ClientSession session,
                 final long timestamp,

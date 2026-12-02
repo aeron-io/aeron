@@ -19,8 +19,6 @@
 
 #include "aeron_driver_conductor.h"
 
-#define AERON_UDP_TRANSPORT_POLLER_ITERATION_THRESHOLD (5)
-
 typedef struct aeron_udp_channel_transport_entry_stct
 {
     aeron_udp_channel_transport_t *transport;
@@ -37,7 +35,10 @@ typedef struct aeron_udp_transport_poller_stct
     }
     transports;
 
+    size_t iteration_threshold;
+    int32_t socket_poll_limit;
     int fd;
+    bool is_epoll_registered;
     void *bindings_clientd;
 }
 aeron_udp_transport_poller_t;
