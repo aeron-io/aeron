@@ -265,9 +265,10 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -276,13 +277,11 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 if (length <= maxPayloadLength)
                 {
-                    checkPositiveLength(length);
                     result = appendUnfragmentedMessage(
                         tailCounterOffset, termBuffer, buffer, offset, length, reservedValueSupplier);
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, buffer, offset, length, reservedValueSupplier);
                 }
@@ -324,10 +323,11 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            final int length = validateAndComputeLength(lengthOne, lengthTwo);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-            final int length = validateAndComputeLength(lengthOne, lengthTwo);
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -336,7 +336,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 if (length <= maxPayloadLength)
                 {
-                    checkPositiveLength(length);
                     result = appendUnfragmentedMessage(
                         termBuffer,
                         tailCounterOffset,
@@ -346,7 +345,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer,
                         tailCounterOffset,
@@ -378,14 +376,15 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     @Override
     public long offer(final DirectBufferVector[] vectors, final ReservedValueSupplier reservedValueSupplier)
     {
-        final int length = DirectBufferVector.validateAndComputeLength(vectors);
         long newPosition = CLOSED;
 
         if (!isClosed)
         {
+            final int length = DirectBufferVector.validateAndComputeLength(vectors);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -399,7 +398,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, vectors, length, reservedValueSupplier);
                 }
@@ -453,14 +451,13 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     @Override
     public long tryClaim(final int length, final BufferClaim bufferClaim)
     {
-        checkPayloadLength(length);
         long newPosition = CLOSED;
-
         if (!isClosed)
         {
+            checkLength(length, maxPayloadLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -488,21 +485,16 @@ public final class ExclusivePublication extends ExclusivePublicationValues
      */
     public long appendPadding(final int length)
     {
-        if (length > maxFramedLength)
-        {
-            throw new IllegalArgumentException(
-                "padding exceeds maxFramedLength of " + maxFramedLength + ", length=" + length);
-        }
-
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            checkLength(length, maxFramedLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
 
             if (position < limit)
             {
-                checkPositiveLength(length);
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
                 final UnsafeBuffer termBuffer = termBuffers[activePartitionIndex];
                 final int result = appendPadding(termBuffer, tailCounterOffset, length);
@@ -549,14 +541,13 @@ public final class ExclusivePublication extends ExclusivePublicationValues
             rotateTerm();
         }
 
+        validateBlock(buffer, offset, length);
+
         final long limit = positionLimit.getVolatile();
         final long position = termBeginPosition + termOffset;
 
         if (position < limit)
         {
-            checkBlockLength(length);
-            checkFirstFrame(buffer, offset);
-
             final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
             final UnsafeBuffer termBuffer = termBuffers[activePartitionIndex];
             final int result = appendBlock(termBuffer, tailCounterOffset, buffer, offset, length);
@@ -569,10 +560,10 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
     }
 
-    private void checkBlockLength(final int length)
+    private void validateBlock(final MutableDirectBuffer buffer, final int offset, final int length)
     {
         final int remaining = termBufferLength - termOffset;
-        if (length < 0 || length > remaining)
+        if (length < HEADER_LENGTH || length > remaining)
         {
             throw new IllegalArgumentException(
                 "invalid block length: " + length + " remaining space in term is " + remaining);
@@ -584,10 +575,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 "invalid block length: " + length + " is not a multiple of FRAME_ALIGNMENT=" +
                     FRAME_ALIGNMENT);
         }
-    }
 
-    private void checkFirstFrame(final MutableDirectBuffer buffer, final int offset)
-    {
         final int frameType = HDR_TYPE_DATA;
         final int blockTermOffset = buffer.getInt(offset + TERM_OFFSET_FIELD_OFFSET, LITTLE_ENDIAN);
         final int blockSessionId = buffer.getInt(offset + SESSION_ID_FIELD_OFFSET, LITTLE_ENDIAN);

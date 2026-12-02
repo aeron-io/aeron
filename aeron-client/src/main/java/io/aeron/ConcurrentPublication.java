@@ -100,6 +100,8 @@ public final class ConcurrentPublication extends Publication
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final int termCount = activeTermCount(logMetaDataBuffer);
             final int index = indexByTermCount(termCount);
@@ -119,13 +121,11 @@ public final class ConcurrentPublication extends Publication
             {
                 if (length <= maxPayloadLength)
                 {
-                    checkPositiveLength(length);
                     newPosition = appendUnfragmentedMessage(
                         termBuffer, tailCounterOffset, buffer, offset, length, reservedValueSupplier);
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     newPosition = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, buffer, offset, length, reservedValueSupplier);
                 }
@@ -166,6 +166,9 @@ public final class ConcurrentPublication extends Publication
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            final int length = validateAndComputeLength(lengthOne, lengthTwo);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final int termCount = activeTermCount(logMetaDataBuffer);
             final int index = indexByTermCount(termCount);
@@ -181,8 +184,6 @@ public final class ConcurrentPublication extends Publication
             }
 
             final long position = computePosition(termId, termOffset, positionBitsToShift, initialTermId);
-
-            final int length = validateAndComputeLength(lengthOne, lengthTwo);
             if (position < limit)
             {
                 if (length <= maxPayloadLength)
@@ -200,7 +201,6 @@ public final class ConcurrentPublication extends Publication
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     newPosition = appendFragmentedMessage(
                         termBuffer,
                         tailCounterOffset,
@@ -233,11 +233,13 @@ public final class ConcurrentPublication extends Publication
     @Override
     public long offer(final DirectBufferVector[] vectors, final ReservedValueSupplier reservedValueSupplier)
     {
-        final int length = DirectBufferVector.validateAndComputeLength(vectors);
         long newPosition = CLOSED;
 
         if (!isClosed)
         {
+            final int length = DirectBufferVector.validateAndComputeLength(vectors);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final int termCount = activeTermCount(logMetaDataBuffer);
             final int index = indexByTermCount(termCount);
@@ -263,7 +265,6 @@ public final class ConcurrentPublication extends Publication
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     newPosition = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, vectors, length, reservedValueSupplier);
                 }
@@ -315,11 +316,12 @@ public final class ConcurrentPublication extends Publication
     @Override
     public long tryClaim(final int length, final BufferClaim bufferClaim)
     {
-        checkPayloadLength(length);
         long newPosition = CLOSED;
 
         if (!isClosed)
         {
+            checkLength(length, maxPayloadLength);
+
             final long limit = positionLimit.getVolatile();
             final int termCount = activeTermCount(logMetaDataBuffer);
             final int index = indexByTermCount(termCount);

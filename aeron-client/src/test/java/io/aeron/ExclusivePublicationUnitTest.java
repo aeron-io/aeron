@@ -287,6 +287,18 @@ class ExclusivePublicationUnitTest
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MIN_VALUE, -1024, TERM_MIN_LENGTH })
+    void appendPaddingShouldRejectInvalidLength(final int length)
+    {
+        final ExclusivePublication publication = newPublication(0, 0, 0);
+
+        final IllegalArgumentException exception =
+            assertThrowsExactly(IllegalArgumentException.class, () -> publication.appendPadding(length));
+        assertEquals(
+            "invalid length: " + length + " max allowed length is 8384", exception.getMessage());
+    }
+
     @Test
     void offerBlockShouldPreZeroNextFrameAfterBlockEnds()
     {
@@ -347,8 +359,37 @@ class ExclusivePublicationUnitTest
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
     }
 
+    @Test
+    void offerBlockShouldRotateToNextTermBeforeInsert()
+    {
+        final int termOffset = TERM_MIN_LENGTH;
+        final int length = 4096;
+        ThreadLocalRandom.current().nextBytes(dataBuffer.byteArray());
+        final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
+        for (int i = 0; i < 4096; i += 1024)
+        {
+            headerFlyweight.wrap(dataBuffer, i, 1024);
+            headerFlyweight
+                .termId(1)
+                .sessionId(SESSION_ID)
+                .streamId(STREAM_ID)
+                .termOffset(i)
+                .headerType(HDR_TYPE_DATA)
+                .frameLength(1024);
+        }
+        final ExclusivePublication publication = newPublication(0, 0, termOffset);
+        when(positionLimit.getVolatile()).thenReturn(Long.MAX_VALUE);
+
+        assertEquals(termOffset + length, publication.offerBlock(dataBuffer, 0, length));
+
+        final UnsafeBuffer activeTerm = termBuffers[1];
+        assertEquals(1024, FrameDescriptor.frameLength(activeTerm, 0));
+        assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, 0));
+        assertEquals(0, FrameDescriptor.frameLength(activeTerm, length));
+    }
+
     @ParameterizedTest
-    @ValueSource(ints = { -5, 1_000_000 })
+    @ValueSource(ints = { -5, 0, 31, 1_000_000 })
     void offerBlockShouldRejectOutOfBoundsLength(final int length)
     {
         final ExclusivePublication publication = newPublication(42, 119, 4096);
@@ -359,7 +400,7 @@ class ExclusivePublicationUnitTest
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { 19, 100 })
+    @ValueSource(ints = { 39, 100 })
     void offerBlockShouldRejectLengthIfItIsNotFrameAligned(final int length)
     {
         final ExclusivePublication publication = newPublication(42, 119, 4096);

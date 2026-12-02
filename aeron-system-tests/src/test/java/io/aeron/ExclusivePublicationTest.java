@@ -19,6 +19,7 @@ import io.aeron.driver.MediaDriver;
 import io.aeron.driver.ThreadingMode;
 import io.aeron.logbuffer.FragmentHandler;
 import io.aeron.logbuffer.RawBlockHandler;
+import io.aeron.protocol.DataHeaderFlyweight;
 import io.aeron.test.InterruptAfter;
 import io.aeron.test.InterruptingTestCallback;
 import io.aeron.test.SystemTestWatcher;
@@ -509,6 +510,7 @@ class ExclusivePublicationTest
         try (Subscription ignore = aeron.addSubscription(channel, STREAM_ID);
             ExclusivePublication publication = aeron.addExclusivePublication(channel, STREAM_ID))
         {
+            Tests.awaitAvailableWindow(publication);
             final int length = publication.termBufferLength() / 2;
             final int sessionId = publication.sessionId();
             final int streamId = publication.streamId();
@@ -516,19 +518,20 @@ class ExclusivePublicationTest
             final int dataLength = length - HEADER_LENGTH;
             final int offset = 2048;
 
-            frameType(srcBuffer, offset, HDR_TYPE_DATA);
-            frameLengthOrdered(srcBuffer, offset, dataLength);
-            frameSessionId(srcBuffer, offset, sessionId);
-            srcBuffer.putInt(offset + STREAM_ID_FIELD_OFFSET, streamId, LITTLE_ENDIAN);
-            srcBuffer.putInt(offset + TERM_ID_FIELD_OFFSET, termId, LITTLE_ENDIAN);
+            final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
+            headerFlyweight.wrap(srcBuffer, offset, HEADER_LENGTH);
+            headerFlyweight.headerType(HDR_TYPE_DATA);
+            headerFlyweight.termOffset(0);
+            headerFlyweight.sessionId(sessionId);
+            headerFlyweight.streamId(streamId);
+            headerFlyweight.termId(termId);
+            headerFlyweight.frameLength(dataLength);
             srcBuffer.setMemory(offset + DATA_OFFSET, dataLength, (byte)6);
 
-            while (publication.offerBlock(srcBuffer, offset, length) < 0)
-            {
-                Tests.yield();
-            }
+            assertEquals(length, publication.offerBlock(srcBuffer, offset, length));
 
-            final long result = publication.offerBlock(srcBuffer, 0, offset);
+            headerFlyweight.termOffset(length);
+            final long result = publication.offerBlock(srcBuffer, offset, length);
             assertEquals(BACK_PRESSURED, result);
         }
     }

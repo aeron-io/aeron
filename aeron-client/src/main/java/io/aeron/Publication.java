@@ -29,7 +29,14 @@ import org.agrona.concurrent.status.ReadablePosition;
 import java.util.List;
 
 import static io.aeron.logbuffer.FrameDescriptor.FRAME_ALIGNMENT;
-import static io.aeron.logbuffer.LogBufferDescriptor.*;
+import static io.aeron.logbuffer.LogBufferDescriptor.PARTITION_COUNT;
+import static io.aeron.logbuffer.LogBufferDescriptor.TERM_TAIL_COUNTERS_OFFSET;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeFragmentedFrameLength;
+import static io.aeron.logbuffer.LogBufferDescriptor.computePosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.defaultFrameHeader;
+import static io.aeron.logbuffer.LogBufferDescriptor.rawTailVolatile;
+import static io.aeron.logbuffer.LogBufferDescriptor.termId;
+import static io.aeron.logbuffer.LogBufferDescriptor.termOffset;
 import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
 import static org.agrona.BitUtil.align;
@@ -684,34 +691,11 @@ public abstract class Publication implements AutoCloseable
         return NOT_CONNECTED;
     }
 
-    final void checkPositiveLength(final int length)
+    final void checkLength(final int length, final int maxLength)
     {
-        if (length < 0)
+        if (length < 0 || length > maxLength)
         {
-            throw new IllegalArgumentException("invalid length: " + length);
-        }
-    }
-
-    final void checkPayloadLength(final int length)
-    {
-        if (length < 0)
-        {
-            throw new IllegalArgumentException("invalid length: " + length);
-        }
-
-        if (length > maxPayloadLength)
-        {
-            throw new IllegalArgumentException(
-                "claim exceeds maxPayloadLength of " + maxPayloadLength + ", length=" + length);
-        }
-    }
-
-    final void checkMaxMessageLength(final int length)
-    {
-        if (length > maxMessageLength)
-        {
-            throw new IllegalArgumentException(
-                "message exceeds maxMessageLength of " + maxMessageLength + ", length=" + length);
+            throw new IllegalArgumentException("invalid length: " + length + " max allowed length is " + maxLength);
         }
     }
 
