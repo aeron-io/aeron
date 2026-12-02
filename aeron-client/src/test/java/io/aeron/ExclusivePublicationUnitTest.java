@@ -243,18 +243,21 @@ class ExclusivePublicationUnitTest
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
     }
 
-    @Test
-    void appendPaddingShouldPreZeroNextFrame()
+    @ParameterizedTest
+    @MethodSource("paddingLengths")
+    void appendPaddingShouldPreZeroNextFrame(final int length)
     {
         final int termOffset = 256;
+        final int frameLength = length + HEADER_LENGTH;
+        final int alignedFrameLength = align(frameLength, FRAME_ALIGNMENT);
         final ExclusivePublication publication = newPublication(0, 0, termOffset);
 
-        assertEquals(320, publication.appendPadding(16));
+        assertEquals(termOffset + alignedFrameLength, publication.appendPadding(length));
 
         final UnsafeBuffer activeTerm = termBuffers[0];
-        assertEquals(48, FrameDescriptor.frameLength(activeTerm, termOffset));
+        assertEquals(frameLength, FrameDescriptor.frameLength(activeTerm, termOffset));
         assertEquals(HDR_TYPE_PAD, FrameDescriptor.frameType(activeTerm, termOffset));
-        assertEquals(0, FrameDescriptor.frameLength(activeTerm, 320));
+        assertEquals(0, FrameDescriptor.frameLength(activeTerm, termOffset + alignedFrameLength));
     }
 
     @Test
@@ -288,7 +291,7 @@ class ExclusivePublicationUnitTest
     }
 
     @ParameterizedTest
-    @ValueSource(ints = { Integer.MIN_VALUE, -1024, TERM_MIN_LENGTH })
+    @ValueSource(ints = { Integer.MIN_VALUE, -1024, 8384, TERM_MIN_LENGTH })
     void appendPaddingShouldRejectInvalidLength(final int length)
     {
         final ExclusivePublication publication = newPublication(0, 0, 0);
@@ -296,7 +299,7 @@ class ExclusivePublicationUnitTest
         final IllegalArgumentException exception =
             assertThrowsExactly(IllegalArgumentException.class, () -> publication.appendPadding(length));
         assertEquals(
-            "invalid length: " + length + " max allowed length is 8384", exception.getMessage());
+            "invalid length: " + length + " max allowed length is 8352", exception.getMessage());
     }
 
     @Test
@@ -516,6 +519,14 @@ class ExclusivePublicationUnitTest
             ExclusivePublicationUnitTest::offerTwoBuffers,
             ExclusivePublicationUnitTest::offerVector,
             ExclusivePublicationUnitTest::offerVectorReservedValue);
+    }
+
+    private static List<Integer> paddingLengths()
+    {
+        return List.of(
+            100,
+            256,
+            computeFragmentedFrameLength(TERM_MIN_LENGTH >> 3, MTU_LENGTH - HEADER_LENGTH) - HEADER_LENGTH);
     }
 
     @FunctionalInterface

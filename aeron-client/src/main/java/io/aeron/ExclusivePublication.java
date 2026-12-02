@@ -488,7 +488,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         long newPosition = CLOSED;
         if (!isClosed)
         {
-            checkLength(length, maxFramedLength);
+            checkLength(length, maxFramedLength - HEADER_LENGTH);
 
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
