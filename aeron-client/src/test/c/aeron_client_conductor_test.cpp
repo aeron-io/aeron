@@ -2613,3 +2613,44 @@ TEST_F(ClientConductorTest, shouldFailWithErrorClosedIfMarkedAsClosed)
     EXPECT_EQ(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, aeron_errcode());
     EXPECT_THAT(aeron_errmsg(), testing::HasSubstr("aeron_client_conductor_t was closed and must be discarded"));
 }
+
+TEST_F(ClientConductorTest, shouldAddExclusivePublicationUsingOldCommandTypeIfOldProtocolAtPlay)
+{
+    m_conductor.control_protocol_version = -1;
+
+    aeron_async_add_exclusive_publication_t *async = nullptr;
+    EXPECT_EQ(aeron_client_conductor_async_add_exclusive_publication(&async, &m_conductor, URI_RESERVED, STREAM_ID), 0);
+    doWork();
+
+    int32_t msg_type = -1;
+    size_t command_length = 0;
+    m_to_driver_handler = [&](int32_t msg_type_id, const void *buffer, size_t length)
+    {
+        msg_type = msg_type_id;
+        command_length = length;
+    };
+    EXPECT_EQ(1, aeron_mpsc_rb_read(&m_to_driver, ToDriverHandler, this, 1));
+    EXPECT_EQ(AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION, msg_type);
+    EXPECT_EQ(sizeof(aeron_publication_command_t) + strlen(URI_RESERVED), command_length);
+}
+
+TEST_F(ClientConductorTest, shouldAddExclusivePublicationUsingNewCommandTypeIfNewProtocolAtPlay)
+{
+    m_conductor.control_protocol_version = aeron_semantic_version_compose(
+        AERON_CONTROL_PROTOCOL_MAJOR_VERSION, AERON_CONTROL_PROTOCOL_MINOR_VERSION, AERON_CONTROL_PROTOCOL_PATCH_VERSION);
+
+    aeron_async_add_exclusive_publication_t *async = nullptr;
+    EXPECT_EQ(aeron_client_conductor_async_add_exclusive_publication(&async, &m_conductor, URI_RESERVED, STREAM_ID), 0);
+    doWork();
+
+    int32_t msg_type = -1;
+    size_t command_length = 0;
+    m_to_driver_handler = [&](int32_t msg_type_id, const void *buffer, size_t length)
+    {
+        msg_type = msg_type_id;
+        command_length = length;
+    };
+    EXPECT_EQ(1, aeron_mpsc_rb_read(&m_to_driver, ToDriverHandler, this, 1));
+    EXPECT_EQ(AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP, msg_type);
+    EXPECT_EQ(sizeof(aeron_publication_command_t) + strlen(URI_RESERVED), command_length);
+}

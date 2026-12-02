@@ -42,6 +42,7 @@ typedef struct aeron_exclusive_publication_stct
     int64_t max_possible_position;
     size_t max_payload_length;
     size_t max_message_length;
+    size_t max_fragmented_message_length;
     size_t position_bits_to_shift;
     int32_t initial_term_id;
     int32_t term_buffer_length;
@@ -83,9 +84,9 @@ void aeron_exclusive_publication_force_close(aeron_exclusive_publication_t *publ
 
 inline void aeron_exclusive_publication_rotate_term(aeron_exclusive_publication_t *publication)
 {
-    int32_t next_term_id = publication->term_id + 1;
+    int32_t next_term_id = aeron_add_wrap_i32(publication->term_id, 1);
     int32_t next_term_count = aeron_logbuffer_compute_term_count(next_term_id, publication->initial_term_id);
-    size_t next_index = aeron_logbuffer_index_by_term(publication->initial_term_id, next_term_id);
+    size_t next_index = aeron_logbuffer_index_by_term_count(next_term_count);
 
     publication->active_partition_index = next_index;
     publication->term_offset = 0;

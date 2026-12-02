@@ -30,6 +30,9 @@
 #include "aeron_counter.h"
 #include "aeron_counters.h"
 
+#define AERON_CLIENT_CONDUCTOR_CONTROL_PROTOCOL_VERSION_WITH_NEXT_SESSION_ID (aeron_semantic_version_compose(1, 0, 0))
+#define AERON_CLIENT_CONDUCTOR_CONTROL_PROTOCOL_VERSION_WITH_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP (aeron_semantic_version_compose(1, 1, 0))
+
 static void aeron_client_conductor_handle_system_error(aeron_client_conductor_t *conductor)
 {
     int errcode = aeron_errcode();
@@ -1983,7 +1986,10 @@ static int aeron_client_conductor_on_cmd_add_exclusive_publication(void *clientd
 
     const size_t command_length = sizeof(aeron_publication_command_t) + async->uri_length;
 
-    int32_t offset = aeron_client_conductor_try_claim_driver_command(conductor, AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION, command_length);
+    int32_t command_id = conductor->control_protocol_version >=
+        AERON_CLIENT_CONDUCTOR_CONTROL_PROTOCOL_VERSION_WITH_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP ?
+        AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION_NO_BUFFER_CLEANUP : AERON_COMMAND_ADD_EXCLUSIVE_PUBLICATION;
+    int32_t offset = aeron_client_conductor_try_claim_driver_command(conductor, command_id, command_length);
     if (offset < 0)
     {
         const char* msg = "failed to send command to the driver";
@@ -2374,7 +2380,7 @@ static int aeron_client_conductor_on_cmd_get_next_available_session_id(void *cli
         return -1;
     }
 
-    if (conductor->control_protocol_version >= aeron_semantic_version_compose(1, 0, 0))
+    if (conductor->control_protocol_version >= AERON_CLIENT_CONDUCTOR_CONTROL_PROTOCOL_VERSION_WITH_NEXT_SESSION_ID)
     {
         const size_t command_length = sizeof(aeron_get_next_available_session_id_command_t);
         int32_t offset = aeron_client_conductor_try_claim_driver_command(conductor, AERON_COMMAND_GET_NEXT_AVAILABLE_SESSION_ID, command_length);
