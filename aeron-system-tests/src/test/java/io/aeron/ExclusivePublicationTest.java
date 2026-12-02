@@ -398,8 +398,8 @@ class ExclusivePublicationTest
             final IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> publication.offerBlock(srcBuffer, 0, termBufferLength));
 
-            assertEquals("invalid block length " + termBufferLength +
-                ", remaining space in term is " + (termBufferLength - termOffset), exception.getMessage());
+            assertEquals("invalid block length: " + termBufferLength +
+                " remaining space in term is " + (termBufferLength - termOffset), exception.getMessage());
         }
     }
 
@@ -441,7 +441,7 @@ class ExclusivePublicationTest
             }
 
             final IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> publication.offerBlock(srcBuffer, offset, 1000));
+                () -> publication.offerBlock(srcBuffer, offset, 1024));
 
             assertEquals("improperly formatted block:" +
                 " termOffset=0" + " (expected=0)," +
