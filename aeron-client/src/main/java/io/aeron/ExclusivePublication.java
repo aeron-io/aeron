@@ -22,9 +22,32 @@ import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.concurrent.status.ReadablePosition;
 
-import static io.aeron.logbuffer.FrameDescriptor.*;
-import static io.aeron.logbuffer.LogBufferDescriptor.*;
-import static io.aeron.protocol.DataHeaderFlyweight.*;
+import static io.aeron.logbuffer.FrameDescriptor.BEGIN_FRAG_FLAG;
+import static io.aeron.logbuffer.FrameDescriptor.END_FRAG_FLAG;
+import static io.aeron.logbuffer.FrameDescriptor.FRAME_ALIGNMENT;
+import static io.aeron.logbuffer.FrameDescriptor.PADDING_FRAME_TYPE;
+import static io.aeron.logbuffer.FrameDescriptor.frameFlags;
+import static io.aeron.logbuffer.FrameDescriptor.frameLengthOrdered;
+import static io.aeron.logbuffer.FrameDescriptor.frameType;
+import static io.aeron.logbuffer.FrameDescriptor.isFrameAligned;
+import static io.aeron.logbuffer.LogBufferDescriptor.TERM_TAIL_COUNTERS_OFFSET;
+import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCount;
+import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCountOrdered;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeFragmentedFrameLength;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeTermBeginPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.indexByTermCount;
+import static io.aeron.logbuffer.LogBufferDescriptor.initialiseTailWithTermId;
+import static io.aeron.logbuffer.LogBufferDescriptor.nextPartitionIndex;
+import static io.aeron.logbuffer.LogBufferDescriptor.packTail;
+import static io.aeron.logbuffer.LogBufferDescriptor.rawTail;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_DATA;
+import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
+import static io.aeron.protocol.DataHeaderFlyweight.RESERVED_VALUE_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.SESSION_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.STREAM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_OFFSET_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TYPE_FIELD_OFFSET;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
 import static org.agrona.BitUtil.align;
@@ -159,7 +182,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
     /**
      * Immediately revoke and {@link #close()} the publication.
-     *
+     * <p>
      * Revoking disposes of resources as soon as possible. On the publication side the log buffer won't linger,
      * while on the subscription side the image will go unavailable without requiring all data to be drained.
      * Hence, it should be used only when it's known that all subscribers have received all the data,
@@ -545,10 +568,17 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     private void checkBlockLength(final int length)
     {
         final int remaining = termBufferLength - termOffset;
-        if (length > remaining)
+        if (length < 0 || length > remaining)
         {
             throw new IllegalArgumentException(
-                "invalid block length " + length + ", remaining space in term is " + remaining);
+                "invalid block length: " + length + " remaining space in term is " + remaining);
+        }
+
+        if (!isFrameAligned(length))
+        {
+            throw new IllegalArgumentException(
+                "invalid block length: " + length + " is not a multiple of FRAME_ALIGNMENT=" +
+                    FRAME_ALIGNMENT);
         }
     }
 

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -56,6 +57,7 @@ import static org.agrona.BitUtil.align;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -342,6 +344,29 @@ class ExclusivePublicationUnitTest
         assertEquals(1024, FrameDescriptor.frameLength(activeTerm, termOffset));
         assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, termOffset));
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { -5, 1_000_000 })
+    void offerBlockShouldRejectOutOfBoundsLength(final int length)
+    {
+        final ExclusivePublication publication = newPublication(42, 119, 4096);
+
+        final IllegalArgumentException exception =
+            assertThrowsExactly(IllegalArgumentException.class, () -> publication.offerBlock(dataBuffer, 0, length));
+        assertEquals("invalid block length: " + length + " remaining space in term is 61440", exception.getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 19, 100 })
+    void offerBlockShouldRejectLengthIfItIsNotFrameAligned(final int length)
+    {
+        final ExclusivePublication publication = newPublication(42, 119, 4096);
+
+        final IllegalArgumentException exception =
+            assertThrowsExactly(IllegalArgumentException.class, () -> publication.offerBlock(dataBuffer, 0, length));
+        assertEquals(
+            "invalid block length: " + length + " is not a multiple of FRAME_ALIGNMENT=32", exception.getMessage());
     }
 
     private ExclusivePublication newPublication(final int initialTermId, final int termId, final int termOffset)
