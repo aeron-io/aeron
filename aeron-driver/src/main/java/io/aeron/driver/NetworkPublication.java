@@ -49,11 +49,11 @@ import java.util.ArrayList;
 import static io.aeron.driver.Configuration.PUBLICATION_HEARTBEAT_TIMEOUT_NS;
 import static io.aeron.driver.Configuration.PUBLICATION_SETUP_TIMEOUT_NS;
 import static io.aeron.driver.status.SystemCounterDescriptor.HEARTBEATS_SENT;
+import static io.aeron.driver.status.SystemCounterDescriptor.PUBLICATIONS_REVOKED;
 import static io.aeron.driver.status.SystemCounterDescriptor.RETRANSMITS_SENT;
 import static io.aeron.driver.status.SystemCounterDescriptor.RETRANSMITTED_BYTES;
 import static io.aeron.driver.status.SystemCounterDescriptor.SENDER_FLOW_CONTROL_LIMITS;
 import static io.aeron.driver.status.SystemCounterDescriptor.UNBLOCKED_PUBLICATIONS;
-import static io.aeron.driver.status.SystemCounterDescriptor.PUBLICATIONS_REVOKED;
 import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCount;
 import static io.aeron.logbuffer.LogBufferDescriptor.computePosition;
 import static io.aeron.logbuffer.LogBufferDescriptor.computeTermIdFromPosition;
@@ -1194,7 +1194,8 @@ public final class NetworkPublication
                 final long senderPosition = this.senderPosition.getAcquire();
                 if (producerPosition > senderPosition)
                 {
-                    if (LogBufferUnblocker.unblock(termBuffers, metaDataBuffer, senderPosition, termBufferLength))
+                    if (!isExclusive &&
+                        LogBufferUnblocker.unblock(termBuffers, metaDataBuffer, senderPosition, termBufferLength))
                     {
                         unblockedPublications.incrementRelease();
                         break;
