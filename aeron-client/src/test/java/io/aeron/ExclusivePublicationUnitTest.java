@@ -38,6 +38,7 @@ import static io.aeron.logbuffer.LogBufferDescriptor.TERM_MIN_LENGTH;
 import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCount;
 import static io.aeron.logbuffer.LogBufferDescriptor.computeFragmentedFrameLength;
 import static io.aeron.logbuffer.LogBufferDescriptor.computeTermBeginPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.indexByTerm;
 import static io.aeron.logbuffer.LogBufferDescriptor.indexByTermCount;
 import static io.aeron.logbuffer.LogBufferDescriptor.initialTermId;
 import static io.aeron.logbuffer.LogBufferDescriptor.isConnected;
@@ -423,6 +424,61 @@ class ExclusivePublicationUnitTest
         assertEquals(publication.termOffset(), TERM_MIN_LENGTH);
         assertEquals(publication.termId(), Integer.MAX_VALUE);
         assertEquals(Integer.MAX_VALUE, activeTermCount(logBuffers.metaDataBuffer()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unfragmentedMethods")
+    void unfragmentedOfferSupportsMaxPossiblePosition(final OfferMethod method)
+    {
+        dataBuffer.putLong(0, Long.MIN_VALUE);
+        final int length = 8;
+        final int frameLength = length + HEADER_LENGTH;
+        final int termOffset = TERM_MIN_LENGTH - 64;
+        final int initialTermId = -19;
+        final int termId = initialTermId + Integer.MAX_VALUE;
+        final int activeIndex = indexByTerm(initialTermId, termId);
+        final ExclusivePublication publication = newPublication(initialTermId, termId, termOffset);
+
+        assertEquals(publication.maxPossiblePosition(), method.execute(publication, dataBuffer, 0, length));
+
+        assertEquals(Integer.MAX_VALUE, activeTermCount(logBuffers.metaDataBuffer()));
+        assertEquals(initialTermId, initialTermId(logBuffers.metaDataBuffer()));
+        final long rawTail = rawTail(logBuffers.metaDataBuffer(), activeIndex);
+        assertEquals(packTail(termId, TERM_MIN_LENGTH), rawTail);
+        final UnsafeBuffer activeTerm = termBuffers[activeIndex];
+        assertEquals(frameLength, FrameDescriptor.frameLength(activeTerm, termOffset));
+        assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, termOffset));
+        assertEquals(Long.MIN_VALUE, activeTerm.getLong(termOffset + HEADER_LENGTH));
+        final int nextIndex = nextPartitionIndex(activeIndex);
+        final UnsafeBuffer nextBuffer = termBuffers[nextIndex];
+        assertEquals(0, FrameDescriptor.frameLength(nextBuffer, 0));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unfragmentedMethods")
+    void unfragmentedOfferMaxPositionExceeded(final OfferMethod method)
+    {
+        dataBuffer.putLong(0, Long.MIN_VALUE);
+        final int length = 128;
+        final int frameLength = length + HEADER_LENGTH;
+        final int termOffset = TERM_MIN_LENGTH - 32;
+        final int initialTermId = -19;
+        final int termId = initialTermId + Integer.MAX_VALUE;
+        final int activeIndex = indexByTerm(initialTermId, termId);
+        final ExclusivePublication publication = newPublication(initialTermId, termId, termOffset);
+
+        assertEquals(MAX_POSITION_EXCEEDED, method.execute(publication, dataBuffer, 0, length));
+
+        assertEquals(Integer.MAX_VALUE, activeTermCount(logBuffers.metaDataBuffer()));
+        assertEquals(initialTermId, initialTermId(logBuffers.metaDataBuffer()));
+        final long rawTail = rawTail(logBuffers.metaDataBuffer(), activeIndex);
+        assertEquals(packTail(termId, termOffset + frameLength), rawTail);
+        final UnsafeBuffer activeTerm = termBuffers[activeIndex];
+        assertEquals(32, FrameDescriptor.frameLength(activeTerm, termOffset));
+        assertEquals(HDR_TYPE_PAD, FrameDescriptor.frameType(activeTerm, termOffset));
+        final int nextIndex = nextPartitionIndex(activeIndex);
+        final UnsafeBuffer nextBuffer = termBuffers[nextIndex];
+        assertEquals(0, FrameDescriptor.frameLength(nextBuffer, 0));
     }
 
     private ExclusivePublication newPublication(final int initialTermId, final int termId, final int termOffset)

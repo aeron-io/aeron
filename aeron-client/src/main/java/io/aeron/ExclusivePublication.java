@@ -635,8 +635,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     private int handleEndOfLog(final UnsafeBuffer termBuffer, final int termLength)
     {
         // pre-zero first frame in the next term
-        final int nextIndex = nextPartitionIndex(activePartitionIndex);
-        frameLengthOrdered(termBuffers[nextIndex], 0, 0);
+        termBuffers[nextPartitionIndex(activePartitionIndex)].putInt(0, 0);
 
         if (termOffset < termLength)
         {
@@ -1089,14 +1088,13 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
     private void preZeroNextFrame(final UnsafeBuffer termBuffer, final int resultingOffset)
     {
-        if (resultingOffset == termBufferLength)
+        if (termBufferLength == resultingOffset)
         {
-            final int nextIndex = nextPartitionIndex(activePartitionIndex);
-            frameLengthOrdered(termBuffers[nextIndex], 0, 0);
+            termBuffers[nextPartitionIndex(activePartitionIndex)].putInt(0, 0);
         }
         else
         {
-            frameLengthOrdered(termBuffer, resultingOffset, 0);
+            termBuffer.putInt(resultingOffset, 0);
         }
     }
 }
