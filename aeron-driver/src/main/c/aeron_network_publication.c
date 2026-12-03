@@ -1283,7 +1283,7 @@ void aeron_network_publication_on_time_event(
 
             if (producer_position > sender_position)
             {
-                if (aeron_logbuffer_unblocker_unblock(
+                if (!publication->is_exclusive && aeron_logbuffer_unblocker_unblock(
                     publication->mapped_raw_log->term_buffers, publication->log_meta_data, sender_position))
                 {
                     aeron_counter_increment_release(publication->unblocked_publications_counter);

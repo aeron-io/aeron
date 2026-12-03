@@ -610,7 +610,7 @@ void aeron_ipc_publication_on_time_event(
                     }
                 }
             }
-            else if (aeron_logbuffer_unblocker_unblock(
+            else if (!publication->is_exclusive && aeron_logbuffer_unblocker_unblock(
                 publication->mapped_raw_log->term_buffers,
                 publication->log_meta_data,
                 publication->conductor_fields.consumer_position))
