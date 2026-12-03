@@ -40,6 +40,7 @@ import static io.aeron.logbuffer.LogBufferDescriptor.initialiseTailWithTermId;
 import static io.aeron.logbuffer.LogBufferDescriptor.nextPartitionIndex;
 import static io.aeron.logbuffer.LogBufferDescriptor.packTail;
 import static io.aeron.logbuffer.LogBufferDescriptor.rawTail;
+import static io.aeron.protocol.DataHeaderFlyweight.DEFAULT_RESERVE_VALUE;
 import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_DATA;
 import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
 import static io.aeron.protocol.DataHeaderFlyweight.RESERVED_VALUE_OFFSET;
@@ -674,11 +675,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
             headerWriter.write(termBuffer, termOffset, frameLength, termId);
             termBuffer.putBytes(termOffset + HEADER_LENGTH, srcBuffer, srcOffset, length);
 
-            if (null != reservedValueSupplier)
-            {
-                final long reservedValue = reservedValueSupplier.get(termBuffer, termOffset, frameLength);
-                termBuffer.putLong(termOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-            }
+            writeReservedValue(termBuffer, termOffset, frameLength, reservedValueSupplier);
 
             frameLengthOrdered(termBuffer, termOffset, frameLength);
         }
@@ -731,11 +728,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 frameFlags(termBuffer, frameOffset, flags);
 
-                if (null != reservedValueSupplier)
-                {
-                    final long reservedValue = reservedValueSupplier.get(termBuffer, frameOffset, frameLength);
-                    termBuffer.putLong(frameOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-                }
+                writeReservedValue(termBuffer, frameOffset, frameLength, reservedValueSupplier);
 
                 frameLengthOrdered(termBuffer, frameOffset, frameLength);
 
@@ -779,11 +772,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
             termBuffer.putBytes(termOffset + HEADER_LENGTH, bufferOne, offsetOne, lengthOne);
             termBuffer.putBytes(termOffset + HEADER_LENGTH + lengthOne, bufferTwo, offsetTwo, lengthTwo);
 
-            if (null != reservedValueSupplier)
-            {
-                final long reservedValue = reservedValueSupplier.get(termBuffer, termOffset, frameLength);
-                termBuffer.putLong(termOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-            }
+            writeReservedValue(termBuffer, termOffset, frameLength, reservedValueSupplier);
 
             frameLengthOrdered(termBuffer, termOffset, frameLength);
         }
@@ -865,11 +854,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 frameFlags(termBuffer, frameOffset, flags);
 
-                if (null != reservedValueSupplier)
-                {
-                    final long reservedValue = reservedValueSupplier.get(termBuffer, frameOffset, frameLength);
-                    termBuffer.putLong(frameOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-                }
+                writeReservedValue(termBuffer, frameOffset, frameLength, reservedValueSupplier);
 
                 frameLengthOrdered(termBuffer, frameOffset, frameLength);
 
@@ -914,11 +899,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 offset += vector.length();
             }
 
-            if (null != reservedValueSupplier)
-            {
-                final long reservedValue = reservedValueSupplier.get(termBuffer, termOffset, frameLength);
-                termBuffer.putLong(termOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-            }
+            writeReservedValue(termBuffer, termOffset, frameLength, reservedValueSupplier);
 
             frameLengthOrdered(termBuffer, termOffset, frameLength);
         }
@@ -990,11 +971,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 frameFlags(termBuffer, frameOffset, flags);
 
-                if (null != reservedValueSupplier)
-                {
-                    final long reservedValue = reservedValueSupplier.get(termBuffer, frameOffset, frameLength);
-                    termBuffer.putLong(frameOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
-                }
+                writeReservedValue(termBuffer, frameOffset, frameLength, reservedValueSupplier);
 
                 frameLengthOrdered(termBuffer, frameOffset, frameLength);
 
@@ -1030,6 +1007,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
             preZeroNextFrame(termBuffer, resultingOffset);
 
             headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            termBuffer.putLong(termOffset + RESERVED_VALUE_OFFSET, DEFAULT_RESERVE_VALUE, LITTLE_ENDIAN);
             bufferClaim.wrap(termBuffer, termOffset, frameLength);
         }
 
@@ -1096,5 +1074,23 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         {
             termBuffer.putInt(resultingOffset, 0);
         }
+    }
+
+    private void writeReservedValue(
+        final UnsafeBuffer termBuffer,
+        final int frameOffset,
+        final int frameLength,
+        final ReservedValueSupplier reservedValueSupplier)
+    {
+        final long reservedValue;
+        if (null != reservedValueSupplier)
+        {
+            reservedValue = reservedValueSupplier.get(termBuffer, frameOffset, frameLength);
+        }
+        else
+        {
+            reservedValue = DEFAULT_RESERVE_VALUE;
+        }
+        termBuffer.putLong(frameOffset + RESERVED_VALUE_OFFSET, reservedValue, LITTLE_ENDIAN);
     }
 }

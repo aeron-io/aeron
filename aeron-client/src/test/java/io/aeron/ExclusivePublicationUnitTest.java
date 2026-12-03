@@ -49,9 +49,11 @@ import static io.aeron.logbuffer.LogBufferDescriptor.positionBitsToShift;
 import static io.aeron.logbuffer.LogBufferDescriptor.rawTail;
 import static io.aeron.logbuffer.LogBufferDescriptor.storeDefaultFrameHeader;
 import static io.aeron.protocol.DataHeaderFlyweight.BEGIN_FLAG;
+import static io.aeron.protocol.DataHeaderFlyweight.DEFAULT_RESERVE_VALUE;
 import static io.aeron.protocol.DataHeaderFlyweight.END_FLAG;
 import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
 import static io.aeron.protocol.DataHeaderFlyweight.createDefaultHeader;
+import static io.aeron.protocol.HeaderFlyweight.CURRENT_VERSION;
 import static io.aeron.protocol.HeaderFlyweight.HDR_TYPE_DATA;
 import static io.aeron.protocol.HeaderFlyweight.HDR_TYPE_PAD;
 import static org.agrona.BitUtil.SIZE_OF_INT;
@@ -108,8 +110,16 @@ class ExclusivePublicationUnitTest
         assertEquals(64, method.execute(publication, dataBuffer, 0, SIZE_OF_INT));
 
         final UnsafeBuffer activeTerm = termBuffers[0];
-        assertEquals(36, FrameDescriptor.frameLength(activeTerm, termOffset));
-        assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, termOffset));
+        final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
+        headerFlyweight.wrap(activeTerm, termOffset, 64);
+        assertEquals(36, headerFlyweight.frameLength());
+        assertEquals(HDR_TYPE_DATA, headerFlyweight.headerType());
+        assertEquals(CURRENT_VERSION, headerFlyweight.version());
+        assertEquals(termOffset, headerFlyweight.termOffset());
+        assertEquals(SESSION_ID, headerFlyweight.sessionId());
+        assertEquals(STREAM_ID, headerFlyweight.streamId());
+        assertEquals(0, headerFlyweight.termId());
+        assertEquals(DEFAULT_RESERVE_VALUE, headerFlyweight.reservedValue());
         assertEquals(Integer.MAX_VALUE, activeTerm.getInt(32));
         assertEquals(0, FrameDescriptor.frameLength(activeTerm, 64));
     }
@@ -126,9 +136,11 @@ class ExclusivePublicationUnitTest
         assertEquals(ADMIN_ACTION, method.execute(publication, dataBuffer, 0, SIZE_OF_INT));
 
         final UnsafeBuffer activeTerm = termBuffers[activeIndex];
+        final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
+        headerFlyweight.wrap(activeTerm, termOffset, 32);
         final UnsafeBuffer nextTerm = termBuffers[nextPartitionIndex(activeIndex)];
-        assertEquals(32, FrameDescriptor.frameLength(activeTerm, termOffset));
-        assertEquals(HDR_TYPE_PAD, FrameDescriptor.frameType(activeTerm, termOffset));
+        assertEquals(32, headerFlyweight.frameLength());
+        assertEquals(HDR_TYPE_PAD, headerFlyweight.headerType());
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
     }
 
@@ -142,17 +154,26 @@ class ExclusivePublicationUnitTest
         final int alignedFrameLength = align(frameLength, FRAME_ALIGNMENT);
         dataBuffer.putInt(0, 42);
         final int termOffset = TERM_MIN_LENGTH - alignedFrameLength;
-        final ExclusivePublication publication = newPublication(5, 19, termOffset);
+        final int termId = 19;
+        final ExclusivePublication publication = newPublication(5, termId, termOffset);
         final long position = publication.position();
         final int activeIndex = indexByTermCount(activeTermCount(metadataBuffer));
 
         assertEquals(position + alignedFrameLength, method.execute(publication, dataBuffer, 0, length));
 
         final UnsafeBuffer activeTerm = termBuffers[activeIndex];
-        final UnsafeBuffer nextTerm = termBuffers[nextPartitionIndex(activeIndex)];
-        assertEquals(frameLength, FrameDescriptor.frameLength(activeTerm, termOffset));
-        assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, termOffset));
+        final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
+        headerFlyweight.wrap(activeTerm, termOffset, alignedFrameLength);
+        assertEquals(frameLength, headerFlyweight.frameLength());
+        assertEquals(HDR_TYPE_DATA, headerFlyweight.headerType());
+        assertEquals(CURRENT_VERSION, headerFlyweight.version());
+        assertEquals(termOffset, headerFlyweight.termOffset());
+        assertEquals(SESSION_ID, headerFlyweight.sessionId());
+        assertEquals(STREAM_ID, headerFlyweight.streamId());
+        assertEquals(termId, headerFlyweight.termId());
+        assertEquals(DEFAULT_RESERVE_VALUE, headerFlyweight.reservedValue());
         assertEquals(42, activeTerm.getInt(termOffset + HEADER_LENGTH));
+        final UnsafeBuffer nextTerm = termBuffers[nextPartitionIndex(activeIndex)];
         assertEquals(0, FrameDescriptor.frameLength(nextTerm, 0));
     }
 
@@ -171,23 +192,26 @@ class ExclusivePublicationUnitTest
         assertEquals(position + fragmentedLength, method.execute(publication, dataBuffer, 0, length));
 
         final UnsafeBuffer activeTerm = termBuffers[activeIndex];
+        final DataHeaderFlyweight headerFlyweight = new DataHeaderFlyweight();
         int offset = termOffset;
         while (offset < termOffset + fragmentedLength)
         {
             final int frameLength = FrameDescriptor.frameLength(activeTerm, offset);
             assertThat(fragmentedLength, greaterThan(0));
-            assertEquals(HDR_TYPE_DATA, FrameDescriptor.frameType(activeTerm, offset));
+            headerFlyweight.wrap(activeTerm, offset, frameLength);
+            assertEquals(HDR_TYPE_DATA, headerFlyweight.headerType());
+            assertEquals(DEFAULT_RESERVE_VALUE, headerFlyweight.reservedValue());
             if (offset == termOffset)
             {
-                assertEquals(BEGIN_FLAG, 0xFF & FrameDescriptor.frameFlags(activeTerm, offset));
+                assertEquals(BEGIN_FLAG, headerFlyweight.flags());
             }
             else if (frameLength > publication.maxPayloadLength())
             {
-                assertEquals(0, 0xFF & FrameDescriptor.frameFlags(activeTerm, offset));
+                assertEquals(0, headerFlyweight.flags());
             }
             else
             {
-                assertEquals(END_FLAG, 0xFF & FrameDescriptor.frameFlags(activeTerm, offset));
+                assertEquals(END_FLAG, headerFlyweight.flags());
                 break;
             }
             offset += align(frameLength, FRAME_ALIGNMENT);
