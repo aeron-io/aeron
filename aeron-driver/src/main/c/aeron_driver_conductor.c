@@ -4545,11 +4545,10 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
         return AERON_DRIVER_CONDUCTOR_COMMAND_STATE_ERROR;
     }
 
-    if (async_command->endpoint->conductor_fields.udp_channel != async_command->base.async_parse.channel)
+    if (async_command->endpoint->conductor_fields.udp_channel == async_command->base.async_parse.channel)
     {
-        aeron_udp_channel_delete(async_command->base.async_parse.channel);
+        async_command->base.async_parse.channel = NULL; // owned by the new endpoint
     }
-    async_command->base.async_parse.channel = NULL;
 
     uint64_t bits[STATIC_BIT_SET_U64_LEN];
     aeron_bit_set_t session_id_offsets;
@@ -4598,12 +4597,17 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
     int32_t session_id = async_command->channel_params.has_session_id ?  async_command->channel_params.session_id : speculated_session_id;
     int32_t initial_term_id = async_command->channel_params.has_position ? async_command->channel_params.initial_term_id : aeron_randomised_int32();
 
+    // Flow control comes from this publication's channel, as in the Java driver. An existing endpoint keeps the
+    // channel it was created with, which can be another publication's, so a publication on it keeps its own.
+    aeron_udp_channel_t *udp_channel = NULL != async_command->base.async_parse.channel ?
+        async_command->base.async_parse.channel : async_command->endpoint->conductor_fields.udp_channel;
+
     aeron_flow_control_strategy_t *flow_control_strategy;
     if (aeron_default_multicast_flow_control_strategy_supplier(
         &flow_control_strategy,
         conductor->context,
         &conductor->counters_manager,
-        async_command->endpoint->conductor_fields.udp_channel,
+        udp_channel,
         stream_id,
         session_id,
         registration_id,
@@ -4706,6 +4710,8 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_networ
     entry->mapped_raw_log = async_command->mapped_raw_log;
     async_command->log_file_name = NULL; // transfer ownership, i.e. prevent deletion
     async_command->mapped_raw_log = NULL; // transfer ownership, i.e. prevent deletion
+    publication->conductor_fields.flow_control_channel = async_command->base.async_parse.channel;
+    async_command->base.async_parse.channel = NULL; // transfer ownership, i.e. prevent deletion
     publication->conductor_fields.managed_resource.time_of_last_state_change_ns =
         aeron_clock_cached_nano_time(conductor->context->cached_clock);
 
