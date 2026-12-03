@@ -1384,11 +1384,11 @@ public final class ClusteredServiceContainer implements AutoCloseable
                 .lock(NoOpLock.INSTANCE)
                 .errorHandler(null) // propagate errors directly
                 .controlRequestChannel(addAliasIfAbsent(
-                    archiveContext.controlRequestChannel(),
-                    "sc-" + serviceId + "-archive-ctrl-req-cluster-" + clusterId))
+                archiveContext.controlRequestChannel(),
+                "sc-" + serviceId + "-archive-ctrl-req-cluster-" + clusterId))
                 .controlResponseChannel(addAliasIfAbsent(
-                    archiveContext.controlResponseChannel(),
-                    "sc-" + serviceId + "-archive-ctrl-resp-cluster-" + clusterId))
+                archiveContext.controlResponseChannel(),
+                "sc-" + serviceId + "-archive-ctrl-resp-cluster-" + clusterId))
                 .clientName(serviceName);
 
             if (null == terminationHook)

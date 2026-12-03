@@ -577,8 +577,8 @@ public class CommonContext implements Cloneable
     /**
      * Choose a thread/role name depending on the configured naming scheme.
      *
-     * @param newName     the new, prefixed name.
-     * @param classicName the old name.
+     * @param newName the new, prefixed name.
+     * @param classicName  the old name.
      * @return the name to use for the current naming scheme.
      */
     public static String threadName(final String newName, final String classicName)
@@ -1600,7 +1600,7 @@ public class CommonContext implements Cloneable
         {
             final int correlationIdOffset =
                 metadata.getInt(TO_DRIVER_BUFFER_LENGTH_FIELD_OFFSET) - RingBufferDescriptor.TRAILER_LENGTH +
-                    RingBufferDescriptor.CORRELATION_COUNTER_OFFSET;
+                RingBufferDescriptor.CORRELATION_COUNTER_OFFSET;
             final UnsafeBuffer toDriverBuffer = createToDriverBuffer(metadata.byteBuffer(), metadata);
             return toDriverBuffer.getAndAddLong(correlationIdOffset, 1);
         }

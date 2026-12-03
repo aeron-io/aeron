@@ -2703,7 +2703,7 @@ abstract class ArchiveConductor
     {
         //noinspection Java8CollectionRemoveIf
         for (Long2ObjectHashMap<SessionForReplay>.ValueIterator it = controlSessionByReplayToken.values().iterator();
-             it.hasNext(); )
+            it.hasNext();)
         {
             final SessionForReplay sessionForReplay = it.next();
             if (sessionForReplay.controlSession.sessionId() == sessionId)
@@ -2717,7 +2717,7 @@ abstract class ArchiveConductor
     {
         //noinspection Java8CollectionRemoveIf
         for (Long2ObjectHashMap<SessionForReplay>.ValueIterator it = controlSessionByReplayToken.values().iterator();
-             it.hasNext(); )
+            it.hasNext();)
         {
             final SessionForReplay sessionForReplay = it.next();
             if (sessionForReplay.deadlineNs <= nowNs)

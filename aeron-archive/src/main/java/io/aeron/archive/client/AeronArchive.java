@@ -2370,7 +2370,7 @@ public final class AeronArchive implements AutoCloseable
         {
             throw new TimeoutException(
                 errorMessage + " - correlationId=" + correlationId + " messageTimeout=" +
-                    SystemUtil.formatDuration(messageTimeoutNs));
+                SystemUtil.formatDuration(messageTimeoutNs));
         }
 
         if (Thread.currentThread().isInterrupted())
@@ -2419,9 +2419,9 @@ public final class AeronArchive implements AutoCloseable
             state(State.DISCONNECTED);
             throw new ArchiveException(
                 "response channel from archive is not connected, " +
-                    "channel=" + subscription.channel() +
-                    ", streamId=" + subscription.streamId() +
-                    ", imageCount=" + subscription.imageCount());
+                "channel=" + subscription.channel() +
+                ", streamId=" + subscription.streamId() +
+                ", imageCount=" + subscription.imageCount());
         }
     }
 
@@ -4226,11 +4226,11 @@ public final class AeronArchive implements AutoCloseable
             {
                 throw new TimeoutException(
                     "Archive connect timeout: step=" + state +
-                        " publication=" +
-                        (null != archiveProxy ? archiveProxy.publication() : ctx.controlRequestChannel()) +
-                        " subscription=" +
-                        (null != controlResponsePoller ? controlResponsePoller.subscription() :
-                            ctx.controlResponseChannel()));
+                    " publication=" +
+                    (null != archiveProxy ? archiveProxy.publication() : ctx.controlRequestChannel()) +
+                    " subscription=" +
+                    (null != controlResponsePoller ? controlResponsePoller.subscription() :
+                        ctx.controlResponseChannel()));
             }
 
             if (Thread.currentThread().isInterrupted())

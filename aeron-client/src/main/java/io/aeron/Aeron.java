@@ -1271,14 +1271,14 @@ public final class Aeron implements AutoCloseable
             {
                 throw new ConfigurationException(
                     "Must use Aeron.Context.useConductorAgentInvoker(true) when Aeron.Context.clientLock(...) " +
-                        "is using a NoOpLock");
+                    "is using a NoOpLock");
             }
 
             if (null != driverAgentInvoker && !useConductorAgentInvoker)
             {
                 throw new ConfigurationException(
                     "Must use Aeron.Context.useConductorAgentInvoker(true) when Aeron.Context.driverAgentInvoker() " +
-                        "is set");
+                    "is set");
             }
 
             if (clientName.length() > MAX_CLIENT_NAME_LENGTH)

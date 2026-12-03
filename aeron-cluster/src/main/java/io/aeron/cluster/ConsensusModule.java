@@ -2448,7 +2448,7 @@ public final class ConsensusModule implements AutoCloseable
             {
                 throw new ClusterException(
                     "startupCanvassTimeoutNs=" + startupCanvassTimeoutNs +
-                        " must be a multiple of leaderHeartbeatTimeoutNs=" + leaderHeartbeatTimeoutNs);
+                    " must be a multiple of leaderHeartbeatTimeoutNs=" + leaderHeartbeatTimeoutNs);
             }
 
             if (null == clusterClock)
@@ -2776,11 +2776,11 @@ public final class ConsensusModule implements AutoCloseable
                 .ownsAeronClient(false)
                 .lock(NoOpLock.INSTANCE)
                 .controlRequestChannel(addAliasIfAbsent(
-                    archiveContext.controlRequestChannel(),
-                    "cm-archive-ctrl-req-cluster-" + clusterId + "-member-" + clusterMemberId))
+                archiveContext.controlRequestChannel(),
+                "cm-archive-ctrl-req-cluster-" + clusterId + "-member-" + clusterMemberId))
                 .controlResponseChannel(addAliasIfAbsent(
-                    archiveContext.controlResponseChannel(),
-                    "cm-archive-ctrl-resp-cluster-" + clusterId + "-member-" + clusterMemberId))
+                archiveContext.controlResponseChannel(),
+                "cm-archive-ctrl-resp-cluster-" + clusterId + "-member-" + clusterMemberId))
                 .clientName(agentRoleName);
 
             if (null == terminationHook)

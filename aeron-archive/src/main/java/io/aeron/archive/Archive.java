@@ -1776,14 +1776,14 @@ public final class Archive implements AutoCloseable
             {
                 throw new ConfigurationException(
                     "Archive.Context.recordingEventsChannel must be set if " +
-                        "Archive.Context.recordingEventsEnabled is true");
+                    "Archive.Context.recordingEventsEnabled is true");
             }
 
             if (null != mediaDriverAgentInvoker && ArchiveThreadingMode.INVOKER != threadingMode)
             {
                 throw new ConfigurationException(
                     "Archive.Context.threadingMode(ArchiveThreadingMode.INVOKER) must be set if " +
-                        "Archive.Context.mediaDriverAgentInvoker is set");
+                    "Archive.Context.mediaDriverAgentInvoker is set");
             }
 
             if (null == archiveDir)

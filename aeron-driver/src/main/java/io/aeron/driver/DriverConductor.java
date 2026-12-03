@@ -372,14 +372,14 @@ public final class DriverConductor implements Agent
     {
         recordError(new AeronEvent(
             "onPublicationError: " +
-                "registrationId=" + registrationId +
-                ", destinationRegistrationId=" + destinationRegistrationId +
-                ", sessionId=" + sessionId +
-                ", streamId=" + streamId +
-                ", receiverId=" + receiverId +
-                ", groupId=" + groupId +
-                ", errorCode=" + errorCode +
-                ", errorMessage=" + errorMessage,
+            "registrationId=" + registrationId +
+            ", destinationRegistrationId=" + destinationRegistrationId +
+            ", sessionId=" + sessionId +
+            ", streamId=" + streamId +
+            ", receiverId=" + receiverId +
+            ", groupId=" + groupId +
+            ", errorCode=" + errorCode +
+            ", errorMessage=" + errorMessage,
             AeronException.Category.WARN));
         clientProxy.onPublicationErrorFrame(
             registrationId,

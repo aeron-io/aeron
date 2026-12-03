@@ -543,8 +543,8 @@ public final class AeronCluster implements AutoCloseable
 
         final int length =
             MessageHeaderEncoder.ENCODED_LENGTH +
-                AdminRequestEncoder.BLOCK_LENGTH +
-                AdminRequestEncoder.payloadHeaderLength();
+            AdminRequestEncoder.BLOCK_LENGTH +
+            AdminRequestEncoder.payloadHeaderLength();
 
         while (true)
         {
@@ -652,7 +652,7 @@ public final class AeronCluster implements AutoCloseable
     {
         if (State.PENDING_CLOSE == state ||
             ((State.AWAIT_NEW_LEADER == state || State.AWAIT_NEW_LEADER_CONNECTION == state) &&
-                0 <= nanoClock.nanoTime() - stateDeadline))
+            0 <= nanoClock.nanoTime() - stateDeadline))
         {
             close();
 
@@ -2453,12 +2453,12 @@ public final class AeronCluster implements AutoCloseable
                     egressSubscription.tryResolveChannelEndpointPort() : "<unknown>";
                 final TimeoutException ex = new TimeoutException(
                     "cluster connect timeout: state=" + state +
-                        " messageTimeout=" + SystemUtil.formatDuration(ctx.messageTimeoutNs()) +
-                        " ingressChannel=" + ctx.ingressChannel() +
-                        " ingressEndpoints=" + ctx.ingressEndpoints() +
-                        " ingressPublication=" + ingressPublication +
-                        " egress.isConnected=" + isConnected +
-                        " responseChannel=" + egressChannel);
+                    " messageTimeout=" + SystemUtil.formatDuration(ctx.messageTimeoutNs()) +
+                    " ingressChannel=" + ctx.ingressChannel() +
+                    " ingressEndpoints=" + ctx.ingressEndpoints() +
+                    " ingressPublication=" + ingressPublication +
+                    " egress.isConnected=" + isConnected +
+                    " responseChannel=" + egressChannel);
 
                 for (final MemberIngress member : memberByIdMap.values())
                 {

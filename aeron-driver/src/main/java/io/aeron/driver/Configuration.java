@@ -3769,14 +3769,14 @@ public final class Configuration
         {
             System.err.println(
                 "WARNING: Could not set desired SO_SNDBUF, adjust OS to allow " + SOCKET_SNDBUF_LENGTH_PROP_NAME +
-                    " attempted=" + ctx.socketSndbufLength() + ", actual=" + ctx.osMaxSocketSndbufLength());
+                " attempted=" + ctx.socketSndbufLength() + ", actual=" + ctx.osMaxSocketSndbufLength());
         }
 
         if (ctx.osMaxSocketRcvbufLength() < ctx.socketRcvbufLength())
         {
             System.err.println(
                 "WARNING: Could not set desired SO_RCVBUF, adjust OS to allow " + SOCKET_RCVBUF_LENGTH_PROP_NAME +
-                    " attempted=" + ctx.socketRcvbufLength() + ", actual=" + ctx.osMaxSocketRcvbufLength());
+                " attempted=" + ctx.socketRcvbufLength() + ", actual=" + ctx.osMaxSocketRcvbufLength());
         }
 
         final int soSndBuf = 0 == ctx.socketSndbufLength() ?
@@ -3786,7 +3786,7 @@ public final class Configuration
         {
             throw new ConfigurationException(
                 "mtuLength=" + ctx.mtuLength() + " > SO_SNDBUF=" + soSndBuf +
-                    ", increase " + SOCKET_SNDBUF_LENGTH_PROP_NAME + " to match MTU");
+                ", increase " + SOCKET_SNDBUF_LENGTH_PROP_NAME + " to match MTU");
         }
 
         final int soRcvBuf = 0 == ctx.socketRcvbufLength() ?
@@ -3796,7 +3796,7 @@ public final class Configuration
         {
             throw new ConfigurationException(
                 "initialWindowLength=" + ctx.initialWindowLength() + " > SO_RCVBUF=" + soRcvBuf +
-                    ", increase " + SOCKET_RCVBUF_LENGTH_PROP_NAME + " limits to match initialWindowLength");
+                ", increase " + SOCKET_RCVBUF_LENGTH_PROP_NAME + " limits to match initialWindowLength");
         }
     }
 
@@ -3863,14 +3863,14 @@ public final class Configuration
         {
             throw new ConfigurationException(
                 "publicationUnblockTimeoutNs=" + publicationUnblockTimeoutNs +
-                    " <= clientLivenessTimeoutNs=" + clientLivenessTimeoutNs);
+                " <= clientLivenessTimeoutNs=" + clientLivenessTimeoutNs);
         }
 
         if (clientLivenessTimeoutNs <= timerIntervalNs)
         {
             throw new ConfigurationException(
                 "clientLivenessTimeoutNs=" + clientLivenessTimeoutNs +
-                    " <= timerIntervalNs=" + timerIntervalNs);
+                " <= timerIntervalNs=" + timerIntervalNs);
         }
     }
 
@@ -3893,14 +3893,14 @@ public final class Configuration
         {
             throw new ConfigurationException(
                 "untetheredWindowLimitTimeoutNs=" + untetheredWindowLimitTimeoutNs +
-                    " <= timerIntervalNs=" + timerIntervalNs);
+                " <= timerIntervalNs=" + timerIntervalNs);
         }
 
         if (untetheredRestingTimeoutNs <= timerIntervalNs)
         {
             throw new ConfigurationException(
                 "untetheredRestingTimeoutNs=" + untetheredRestingTimeoutNs +
-                    " <= timerIntervalNs=" + timerIntervalNs);
+                " <= timerIntervalNs=" + timerIntervalNs);
         }
 
         if (Aeron.NULL_VALUE != untetheredLingerTimeoutNs && untetheredLingerTimeoutNs <= timerIntervalNs)

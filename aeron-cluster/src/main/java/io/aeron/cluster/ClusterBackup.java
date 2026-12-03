@@ -1076,7 +1076,7 @@ public final class ClusterBackup implements AutoCloseable
             {
                 throw new ConfigurationException(
                     "ClusterBackup.Context.sourceType=" + sourceType + " is not valid. Must be one of: " +
-                        Arrays.toString(SourceType.values()));
+                    Arrays.toString(SourceType.values()));
             }
 
             concludeMarkFile();

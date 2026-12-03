@@ -476,12 +476,12 @@ public class ArchiveMarkFile implements AutoCloseable
     {
         final int headerLength =
             HEADER_OFFSET +
-                MarkFileHeaderEncoder.BLOCK_LENGTH +
-                (4 * VarAsciiEncodingEncoder.lengthEncodingLength()) +
-                (null != ctx.controlChannel() ? ctx.controlChannel().length() : 0) +
-                ctx.localControlChannel().length() +
-                (null != ctx.recordingEventsChannel() ? ctx.recordingEventsChannel().length() : 0) +
-                ctx.aeronDirectoryName().length();
+            MarkFileHeaderEncoder.BLOCK_LENGTH +
+            (4 * VarAsciiEncodingEncoder.lengthEncodingLength()) +
+            (null != ctx.controlChannel() ? ctx.controlChannel().length() : 0) +
+            ctx.localControlChannel().length() +
+            (null != ctx.recordingEventsChannel() ? ctx.recordingEventsChannel().length() : 0) +
+            ctx.aeronDirectoryName().length();
 
         if (headerLength > HEADER_LENGTH)
         {
@@ -536,7 +536,7 @@ public class ArchiveMarkFile implements AutoCloseable
         {
             throw new IllegalArgumentException(
                 "mark file (" + markFile.getAbsolutePath() + ") major version " + SemanticVersion.major(version) +
-                    " does not match software: " + MAJOR_VERSION);
+                " does not match software: " + MAJOR_VERSION);
         }
     }
 
