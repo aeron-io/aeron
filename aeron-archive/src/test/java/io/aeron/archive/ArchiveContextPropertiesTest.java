@@ -15,11 +15,13 @@
  */
 package io.aeron.archive;
 
+import io.aeron.Aeron;
 import io.aeron.CommonContext;
 import io.aeron.archive.client.AeronArchive;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -31,6 +33,7 @@ import static io.aeron.archive.Archive.Configuration.SEGMENT_FILE_LENGTH_PROP_NA
 import static io.aeron.archive.Archive.Configuration.THREADING_MODE_PROP_NAME;
 import static io.aeron.archive.client.AeronArchive.Configuration.CONTROL_CHANNEL_PROP_NAME;
 import static io.aeron.archive.client.AeronArchive.Configuration.MESSAGE_TIMEOUT_PROP_NAME;
+import static io.aeron.test.TestPropertiesUtil.assertConfigurationNotReadFromSystemProperties;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -137,5 +140,19 @@ class ArchiveContextPropertiesTest
 
         assertSame(properties, context.archiveClientContext().properties());
         assertEquals("aeron:udp?endpoint=localhost:8888", context.archiveClientContext().controlRequestChannel());
+    }
+
+    @Test
+    void noSettingIsReadFromSystemPropertiesWhenCreatedFromProperties()
+    {
+        assertConfigurationNotReadFromSystemProperties(
+            List.of(
+                CommonContext.class,
+                Aeron.Configuration.class,
+                io.aeron.driver.Configuration.class,
+                Archive.Configuration.class,
+                AeronArchive.Configuration.class),
+            Archive.Context::new,
+            AeronArchive.Context::new);
     }
 }

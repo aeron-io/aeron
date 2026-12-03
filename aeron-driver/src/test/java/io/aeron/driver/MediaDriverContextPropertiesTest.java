@@ -15,6 +15,7 @@
  */
 package io.aeron.driver;
 
+import io.aeron.Aeron;
 import io.aeron.CommonContext;
 import io.aeron.driver.MediaDriver.Context;
 import org.agrona.concurrent.affinity.ThreadAffinity;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -39,6 +41,7 @@ import static io.aeron.driver.Configuration.SENDER_CPU_AFFINITY_PROP_NAME;
 import static io.aeron.driver.Configuration.SOCKET_TOS_PROP_NAME;
 import static io.aeron.driver.Configuration.TERM_BUFFER_LENGTH_PROP_NAME;
 import static io.aeron.driver.Configuration.THREADING_MODE_PROP_NAME;
+import static io.aeron.test.TestPropertiesUtil.assertConfigurationNotReadFromSystemProperties;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -178,5 +181,14 @@ class MediaDriverContextPropertiesTest
         {
             context.close();
         }
+    }
+
+    @Test
+    void noSettingIsReadFromSystemPropertiesWhenCreatedFromProperties()
+    {
+        assertConfigurationNotReadFromSystemProperties(
+            List.of(CommonContext.class, Aeron.Configuration.class, Configuration.class),
+            Context::new,
+            Aeron.Context::new);
     }
 }

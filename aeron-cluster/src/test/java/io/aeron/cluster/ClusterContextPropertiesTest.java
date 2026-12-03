@@ -15,11 +15,16 @@
  */
 package io.aeron.cluster;
 
+import io.aeron.Aeron;
+import io.aeron.CommonContext;
+import io.aeron.archive.Archive;
+import io.aeron.archive.client.AeronArchive;
 import io.aeron.cluster.client.AeronCluster;
 import io.aeron.cluster.service.ClusteredServiceContainer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -33,6 +38,7 @@ import static io.aeron.cluster.client.AeronCluster.Configuration.MESSAGE_TIMEOUT
 import static io.aeron.cluster.service.ClusteredServiceContainer.Configuration.CLUSTER_DIR_PROP_NAME;
 import static io.aeron.cluster.service.ClusteredServiceContainer.Configuration.CLUSTER_ID_PROP_NAME;
 import static io.aeron.cluster.service.ClusteredServiceContainer.Configuration.SERVICE_NAME_PROP_NAME;
+import static io.aeron.test.TestPropertiesUtil.assertConfigurationNotReadFromSystemProperties;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -143,5 +149,25 @@ class ClusterContextPropertiesTest
         assertEquals("/tmp/aeron-a", context.aeronDirectoryName());
         assertEquals("aeron:udp?term-length=64k", context.ingressChannel());
         assertEquals(TimeUnit.SECONDS.toNanos(4), context.messageTimeoutNs());
+    }
+
+    @Test
+    void noSettingIsReadFromSystemPropertiesWhenCreatedFromProperties()
+    {
+        assertConfigurationNotReadFromSystemProperties(
+            List.of(
+                CommonContext.class,
+                Aeron.Configuration.class,
+                io.aeron.driver.Configuration.class,
+                Archive.Configuration.class,
+                AeronArchive.Configuration.class,
+                ConsensusModule.Configuration.class,
+                ClusteredServiceContainer.Configuration.class,
+                ClusterBackup.Configuration.class,
+                AeronCluster.Configuration.class),
+            ConsensusModule.Context::new,
+            ClusteredServiceContainer.Context::new,
+            ClusterBackup.Context::new,
+            AeronCluster.Context::new);
     }
 }
