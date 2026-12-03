@@ -1302,6 +1302,7 @@ TEST_F(ExclusivePublicationTest, offerMaxPositionExceededAfterSuccessfulSpaceCla
     const int32_t frame_length = AERON_ALIGN(length + AERON_DATA_HEADER_LENGTH, AERON_LOGBUFFER_FRAME_ALIGNMENT);
     const int32_t term_count = INT32_MAX;
     const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const size_t next_index = aeron_logbuffer_next_partition_index(partition_index);
     const int32_t term_offset = (int32_t)(TERM_LENGTH - AERON_DATA_HEADER_LENGTH - 8);
     const int32_t term_id = INT32_MIN + (INITIAL_TERM_ID - 1);
     createPublication(term_count, term_offset, term_id);
@@ -1313,10 +1314,47 @@ TEST_F(ExclusivePublicationTest, offerMaxPositionExceededAfterSuccessfulSpaceCla
         reserved_value_supplier,
         nullptr);
 
-    ASSERT_EQ(AERON_PUBLICATION_MAX_POSITION_EXCEEDED, position);
+    EXPECT_EQ(AERON_PUBLICATION_MAX_POSITION_EXCEEDED, position);
     EXPECT_EQ(
         packTail(term_id, term_offset + frame_length),
         m_publication->log_meta_data->term_tail_counters[partition_index]);
+    auto *next_header = (aeron_data_header_t *)(m_publication->log_buffer->mapped_raw_log.term_buffers[next_index].addr);
+    EXPECT_EQ(0, next_header->frame_header.frame_length);
+}
+
+TEST_F(ExclusivePublicationTest, offerMaxPossiblePosition)
+{
+    const char *payload = "Aeron is awesome!";
+    const size_t length = strlen(payload);
+    const int32_t frame_length = length + AERON_DATA_HEADER_LENGTH;
+    const int32_t aligned_frame_length = AERON_ALIGN(frame_length, AERON_LOGBUFFER_FRAME_ALIGNMENT);
+    const int32_t term_count = INT32_MAX;
+    const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const size_t next_index = aeron_logbuffer_next_partition_index(partition_index);
+    const int32_t term_offset = TERM_LENGTH - aligned_frame_length;
+    const int32_t term_id = INT32_MIN + (INITIAL_TERM_ID - 1);
+    createPublication(term_count, term_offset, term_id);
+
+    const int64_t position = aeron_exclusive_publication_offer(
+        m_publication,
+        reinterpret_cast<const uint8_t *>(payload),
+        length,
+        reserved_value_supplier,
+        nullptr);
+
+    EXPECT_EQ(m_publication->max_possible_position, position);
+    EXPECT_EQ(
+        packTail(term_id, term_offset + aligned_frame_length),
+        m_publication->log_meta_data->term_tail_counters[partition_index]);
+    verifyHeader(
+        &m_publication->log_buffer->mapped_raw_log.term_buffers[partition_index],
+        term_offset,
+        frame_length,
+        term_id,
+        AERON_DATA_HEADER_UNFRAGMENTED,
+        AERON_HDR_TYPE_DATA);
+    auto *next_header = (aeron_data_header_t *)(m_publication->log_buffer->mapped_raw_log.term_buffers[next_index].addr);
+    EXPECT_EQ(0, next_header->frame_header.frame_length);
 }
 
 TEST_F(ExclusivePublicationTest, vectorOfferErrorIfPublicationIsNull)

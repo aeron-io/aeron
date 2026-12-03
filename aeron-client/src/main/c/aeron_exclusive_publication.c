@@ -27,33 +27,25 @@ static inline void aeron_put_raw_tail_release(volatile int64_t *addr, int32_t te
     AERON_SET_RELEASE(*addr, ((uint64_t)term_id << 32 | term_offset));
 }
 
-
-static void aeron_exclusive_publication_pre_zero_next_term_header(
-    aeron_exclusive_publication_t *publication, int32_t term_id)
+static inline void aeron_exclusive_publication_pre_zero_next_term_header(aeron_exclusive_publication_t *publication)
 {
-    int32_t new_term_count = aeron_logbuffer_compute_term_count(term_id + 1, publication->initial_term_id);
-    if (new_term_count > 0)
-    {
-        size_t next_term_index = aeron_logbuffer_index_by_term_count(new_term_count);
-        aeron_data_header_t *header =
-            (aeron_data_header_t *)(publication->log_buffer->mapped_raw_log.term_buffers[next_term_index].addr);
-        header->frame_header.frame_length = 0;
-    }
+    size_t next_term_index = aeron_logbuffer_next_partition_index(publication->active_partition_index);
+    aeron_data_header_t *next_frame =
+        (aeron_data_header_t *)publication->log_buffer->mapped_raw_log.term_buffers[next_term_index].addr;
+    next_frame->frame_header.frame_length = 0;
 }
 
-static void aeron_exclusive_publication_pre_zero_next_header(
-    aeron_exclusive_publication_t *publication,
-    aeron_mapped_buffer_t *term_buffer,
-    int32_t resulting_offset,
-    int32_t term_id)
+static inline void aeron_exclusive_publication_pre_zero_next_header(
+    aeron_exclusive_publication_t *publication, aeron_mapped_buffer_t *term_buffer, int32_t resulting_offset)
 {
     if (resulting_offset == publication->term_buffer_length)
     {
-        aeron_exclusive_publication_pre_zero_next_term_header(publication, term_id);
+        aeron_exclusive_publication_pre_zero_next_term_header(publication);
     }
     else
     {
-        ((aeron_data_header_t *)(term_buffer->addr + resulting_offset))->frame_header.frame_length = 0;
+        aeron_data_header_t *next_frame = (aeron_data_header_t *)(term_buffer->addr + resulting_offset);
+        next_frame->frame_header.frame_length = 0;
     }
 }
 
@@ -89,7 +81,7 @@ static inline int32_t aeron_handle_end_of_log_condition(
     int32_t session_id,
     int32_t stream_id)
 {
-    aeron_exclusive_publication_pre_zero_next_term_header(publication, term_id);
+    aeron_exclusive_publication_pre_zero_next_term_header(publication);
 
     if (term_offset < term_length)
     {
@@ -145,7 +137,7 @@ static inline int32_t aeron_append_unfragmented_message(
     }
     else
     {
-        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset, term_id);
+        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset);
         aeron_header_write(term_buffer, term_offset, frame_length, term_id, session_id, stream_id);
         memcpy(term_buffer->addr + term_offset + AERON_DATA_HEADER_LENGTH, buffer, length);
 
@@ -201,7 +193,7 @@ static inline int32_t aeron_append_fragmented_message(
             size_t aligned_length = AERON_ALIGN(frame_length, AERON_LOGBUFFER_FRAME_ALIGNMENT);
 
             aeron_exclusive_publication_pre_zero_next_header(
-                publication, term_buffer, frame_offset + (int32_t)aligned_length, term_id);
+                publication, term_buffer, frame_offset + (int32_t)aligned_length);
 
             aeron_header_write(term_buffer, frame_offset, frame_length, term_id, session_id, stream_id);
             memcpy(
@@ -262,7 +254,7 @@ static inline int32_t aeron_append_unfragmented_messagev(
     }
     else
     {
-        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset, term_id);
+        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset);
 
         aeron_header_write(term_buffer, term_offset, frame_length, term_id, session_id, stream_id);
 
@@ -329,7 +321,7 @@ static inline int32_t aeron_append_fragmented_messagev(
             size_t aligned_length = AERON_ALIGN(frame_length, AERON_LOGBUFFER_FRAME_ALIGNMENT);
 
             aeron_exclusive_publication_pre_zero_next_header(
-                publication, term_buffer, frame_offset + (int32_t)aligned_length, term_id);
+                publication, term_buffer, frame_offset + (int32_t)aligned_length);
             aeron_header_write(term_buffer, frame_offset, frame_length, term_id, session_id, stream_id);
 
             int32_t bytes_written = 0;
@@ -405,7 +397,7 @@ static inline int32_t aeron_claim(
     }
     else
     {
-        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset, term_id);
+        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset);
         aeron_header_write(term_buffer, term_offset, frame_length, term_id, session_id, stream_id);
         buffer_claim->frame_header = term_buffer->addr + term_offset;
         buffer_claim->data = buffer_claim->frame_header + AERON_DATA_HEADER_LENGTH;
@@ -439,7 +431,7 @@ static inline int32_t aeron_append_padding(
     }
     else
     {
-        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset, term_id);
+        aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset);
 
         aeron_header_write(term_buffer, term_offset, frame_length, term_id, session_id, stream_id);
         aeron_data_header_t *data_header = (aeron_data_header_t *)(term_buffer->addr + term_offset);
@@ -462,7 +454,7 @@ static inline int32_t aeron_append_block(
 {
     int32_t resulting_offset = term_offset + (int32_t)length;
     aeron_put_raw_tail_release(term_tail_counter, term_id, resulting_offset);
-    aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset, term_id);
+    aeron_exclusive_publication_pre_zero_next_header(publication, term_buffer, resulting_offset);
 
     aeron_data_header_as_longs_t *dest_hdr_as_longs =
         (aeron_data_header_as_longs_t *)(term_buffer->addr + term_offset);

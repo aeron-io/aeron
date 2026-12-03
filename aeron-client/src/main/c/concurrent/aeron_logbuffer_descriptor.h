@@ -142,6 +142,11 @@ inline size_t aeron_logbuffer_index_by_term_count(int32_t term_count)
     return (size_t)(term_count % AERON_LOGBUFFER_PARTITION_COUNT);
 }
 
+inline size_t aeron_logbuffer_next_partition_index(size_t current_index)
+{
+    return (current_index + 1) % AERON_LOGBUFFER_PARTITION_COUNT;
+}
+
 inline int64_t aeron_logbuffer_compute_position(
     int32_t active_term_id, int32_t term_offset, size_t position_bits_to_shift, int32_t initial_term_id)
 {
