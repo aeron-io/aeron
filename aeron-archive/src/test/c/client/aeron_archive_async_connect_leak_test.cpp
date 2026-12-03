@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <thread>
 
 #include <gtest/gtest.h>
 
@@ -133,6 +134,13 @@ TEST(ArchiveAsyncConnectLeakTest, shouldNotLeakPendingAsyncOpsOnDelete)
     aeron_archive_async_connect_t *async = nullptr;
     ASSERT_EQ(0, aeron_archive_async_connect(&async, archive_ctx)) << aeron_errmsg();
     ASSERT_NE(nullptr, async);
+
+    // wait for clock to move so that deadline will be triggered
+    int64_t startTimeNs = aeron_nano_clock();
+    while (startTimeNs == aeron_nano_clock())
+    {
+        std::this_thread::yield();
+    }
 
     // Poll with an already-expired deadline (timeout_ns was 0).
     // This triggers the timeout → cleanup path, which calls aeron_archive_async_connect_delete.
