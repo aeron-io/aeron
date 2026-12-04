@@ -336,6 +336,13 @@ int aeron_unicast_flow_control_strategy_supplier(
 {
     aeron_flow_control_strategy_t *_strategy;
 
+    const char *fc_options = aeron_uri_find_param_value(&channel->uri.params.udp.additional_params, AERON_URI_FC_KEY);
+    if (NULL != fc_options)
+    {
+        AERON_SET_ERR(EINVAL, "unsupported unicast flow control strategy: fc=%s", fc_options);
+        return -1;
+    }
+
     if (aeron_alloc((void **)&_strategy, sizeof(aeron_flow_control_strategy_t)) < 0)
     {
         AERON_APPEND_ERR("%s", "");

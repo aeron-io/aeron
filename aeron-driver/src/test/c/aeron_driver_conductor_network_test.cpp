@@ -755,6 +755,44 @@ TEST_F(DriverConductorNetworkTest, shouldErrorWhenFlowControlIsInvalidForPublica
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenAddingUnicastPublicationWithFlowControlParam)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1 "|fc=min", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 0u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_1));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_1, STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+    EXPECT_NE(aeron_driver_conductor_find_network_publication(&m_conductor.m_conductor, pub_id_2), nullptr);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldErrorWhenAddingFlowControlParamToUnicastEndpointInUse)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1, STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_1 "|fc=min", STREAM_ID_2, false), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_publications(&m_conductor.m_conductor), 1u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
 TEST_F(DriverConductorNetworkTest, shouldErrorWithInvalidSessionIdTag)
 {
     int64_t client_id = nextCorrelationId();
