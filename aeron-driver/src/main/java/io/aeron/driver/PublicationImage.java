@@ -662,11 +662,21 @@ public final class PublicationImage
             return 0;
         }
 
-        final boolean isHeartbeat = 0 == payloadLength;
+        final boolean isHeartbeat;
         final long packetPosition = computePosition(termId, termOffset, positionBitsToShift, initialTermId);
-        final long proposedPosition = packetPosition + payloadLength;
+        final long packetEndPosition;
+        if (0 == payloadLength)
+        {
+            isHeartbeat = true;
+            packetEndPosition = packetPosition;
+        }
+        else
+        {
+            isHeartbeat = false;
+            packetEndPosition = packetPosition + length;
+        }
 
-        if (!isFlowControlOverRun(proposedPosition))
+        if (!isFlowControlOverRun(packetEndPosition))
         {
             if (isHeartbeat)
             {
@@ -701,7 +711,7 @@ public final class PublicationImage
                         }
                     }
 
-                    hwmPosition.proposeMaxRelease(proposedPosition);
+                    hwmPosition.proposeMaxRelease(packetPosition);
                     heartbeatsReceived.incrementRelease();
                 }
                 else
@@ -718,7 +728,7 @@ public final class PublicationImage
                 final UnsafeBuffer termBuffer = termBuffers[indexByPosition(packetPosition, positionBitsToShift)];
                 TermRebuilder.insert(termBuffer, termOffset, buffer, length);
 
-                hwmPosition.proposeMaxRelease(proposedPosition);
+                hwmPosition.proposeMaxRelease(packetPosition + payloadLength);
             }
             else if (packetPosition >= (lastSmPosition - maxReceiverWindowLength))
             {

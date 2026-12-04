@@ -20,7 +20,11 @@ import io.aeron.driver.buffer.RawLog;
 import io.aeron.driver.media.ReceiveChannelEndpoint;
 import io.aeron.driver.media.UdpChannel;
 import io.aeron.driver.reports.LossReport;
-import io.aeron.driver.status.*;
+import io.aeron.driver.status.ReceiverHwm;
+import io.aeron.driver.status.ReceiverNaksSent;
+import io.aeron.driver.status.ReceiverPos;
+import io.aeron.driver.status.SystemCounterDescriptor;
+import io.aeron.driver.status.SystemCounters;
 import io.aeron.logbuffer.FrameDescriptor;
 import io.aeron.protocol.DataHeaderFlyweight;
 import org.agrona.BitUtil;
@@ -46,13 +50,37 @@ import java.util.ArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
+import static io.aeron.driver.status.SystemCounterDescriptor.FLOW_CONTROL_OVER_RUNS;
+import static io.aeron.driver.status.SystemCounterDescriptor.FLOW_CONTROL_UNDER_RUNS;
 import static io.aeron.driver.status.SystemCounterDescriptor.INVALID_PACKETS;
-import static io.aeron.logbuffer.LogBufferDescriptor.*;
-import static io.aeron.protocol.DataHeaderFlyweight.*;
+import static io.aeron.logbuffer.LogBufferDescriptor.LOG_META_DATA_LENGTH;
+import static io.aeron.logbuffer.LogBufferDescriptor.PARTITION_COUNT;
+import static io.aeron.logbuffer.LogBufferDescriptor.computePosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeTermBeginPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeTermIdFromPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.indexByPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.positionBitsToShift;
+import static io.aeron.protocol.DataHeaderFlyweight.BEGIN_AND_END_FLAGS;
+import static io.aeron.protocol.DataHeaderFlyweight.BEGIN_END_AND_EOS_FLAGS;
+import static io.aeron.protocol.DataHeaderFlyweight.BEGIN_FLAG;
+import static io.aeron.protocol.DataHeaderFlyweight.CURRENT_VERSION;
+import static io.aeron.protocol.DataHeaderFlyweight.END_FLAG;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_DATA;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_EXT;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_NAK;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_PAD;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_SETUP;
+import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 class PublicationImageTest
 {
@@ -489,7 +517,7 @@ class PublicationImageTest
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {-32, 0, 1, 2, 4, 8, 16, 24, 31})
+    @ValueSource(ints = { -32, 0, 1, 2, 4, 8, 16, 24, 31 })
     void shouldRejectPacketIfItFramesWithFrameLengthLessThan32Bytes(final int frameLength)
     {
         final int termId = 42;
@@ -682,6 +710,54 @@ class PublicationImageTest
         assertEquals(0, buffer.getLong(384 + timestampOffset, LITTLE_ENDIAN));
         assertEquals(receiveTimestamp, buffer.getLong(448 + timestampOffset, LITTLE_ENDIAN));
         assertEquals(0, buffer.getLong(608 + timestampOffset, LITTLE_ENDIAN));
+    }
+
+    @Test
+    void shouldUseRawPacketLengthForOverflowChecks()
+    {
+        final int positionBitsToShift = positionBitsToShift(TERM_LENGTH);
+        final long overflowPosition = computePosition(
+            ACTIVE_TERM_ID, TERM_OFFSET, positionBitsToShift, INITIAL_TERM_ID) + (TERM_LENGTH >> 1);
+        final int termId = computeTermIdFromPosition(overflowPosition, positionBitsToShift, INITIAL_TERM_ID);
+        final int packetLength = 128;
+        final int termOffset =
+            (int)(overflowPosition - computeTermBeginPosition(termId, positionBitsToShift, INITIAL_TERM_ID)) -
+                packetLength;
+        writeFrame(0, termOffset, termId, 64, BEGIN_AND_END_FLAGS, HDR_TYPE_DATA, 0);
+        writeFrame(96, termOffset + 96, termId, 192, BEGIN_AND_END_FLAGS, HDR_TYPE_PAD, 0);
+        final InetSocketAddress srcAddress = mock(InetSocketAddress.class);
+
+        assertEquals(
+            packetLength,
+            image.insertPacket(termId, termOffset, buffer, packetLength, TRANSPORT_INDEX, srcAddress));
+
+        assertEquals(0, ctx.systemCounters().get(FLOW_CONTROL_OVER_RUNS).get());
+        assertEquals(0, ctx.systemCounters().get(FLOW_CONTROL_UNDER_RUNS).get());
+    }
+
+    @Test
+    void shouldUseRawPacketPositionWhenHeartBeatIsReceived()
+    {
+        final int positionBitsToShift = positionBitsToShift(TERM_LENGTH);
+        final long overflowPosition = computePosition(
+            ACTIVE_TERM_ID, TERM_OFFSET, positionBitsToShift, INITIAL_TERM_ID) + (TERM_LENGTH >> 1);
+        final int termId = computeTermIdFromPosition(overflowPosition, positionBitsToShift, INITIAL_TERM_ID);
+        final int packetLength = 32;
+        final int termOffset =
+            (int)(overflowPosition - computeTermBeginPosition(termId, positionBitsToShift, INITIAL_TERM_ID));
+        headerFlyweight.wrap(buffer, 0, HEADER_LENGTH);
+        headerFlyweight
+            .termId(termId)
+            .termOffset(termOffset)
+            .frameLength(0);
+        final InetSocketAddress srcAddress = mock(InetSocketAddress.class);
+
+        assertEquals(
+            packetLength,
+            image.insertPacket(termId, termOffset, buffer, packetLength, TRANSPORT_INDEX, srcAddress));
+
+        assertEquals(0, ctx.systemCounters().get(FLOW_CONTROL_OVER_RUNS).get());
+        assertEquals(0, ctx.systemCounters().get(FLOW_CONTROL_UNDER_RUNS).get());
     }
 
     private int writeFrame(
