@@ -522,7 +522,7 @@ int aeron_diver_uri_publication_params(
         return -1;
     }
 
-    if (cur_val > 0)
+    if (NULL != aeron_uri_find_param_value(uri_params, AERON_URI_UNTETHERED_LINGER_TIMEOUT_KEY))
     {
         params->untethered_linger_timeout_ns = (int64_t)cur_val;
     }
@@ -620,7 +620,7 @@ int aeron_driver_uri_subscription_params(
         return -1;
     }
 
-    if (cur_val > 0)
+    if (NULL != aeron_uri_find_param_value(uri_params, AERON_URI_UNTETHERED_LINGER_TIMEOUT_KEY))
     {
         params->untethered_linger_timeout_ns = (int64_t)cur_val;
     }
