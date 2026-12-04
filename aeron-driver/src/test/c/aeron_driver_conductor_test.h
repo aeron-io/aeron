@@ -44,6 +44,7 @@ extern "C"
 #define CHANNEL_3 "aeron:udp?endpoint=localhost:10003"
 #define CHANNEL_4 "aeron:udp?endpoint=localhost:10004"
 #define CHANNEL_MDC_MANUAL "aeron:udp?control-mode=manual"
+#define CHANNEL_MDC_DYNAMIC "aeron:udp?control=localhost:10005|control-mode=dynamic"
 #define INVALID_URI "aeron:udp://"
 
 #define STREAM_ID_1 (101)

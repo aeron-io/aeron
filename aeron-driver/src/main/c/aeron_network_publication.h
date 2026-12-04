@@ -76,6 +76,7 @@ typedef struct aeron_network_publication_stct
         int64_t clean_position;
         int64_t time_of_last_activity_ns;
         int64_t last_snd_pos;
+        aeron_udp_channel_t *flow_control_channel;
     }
     conductor_fields;
 
