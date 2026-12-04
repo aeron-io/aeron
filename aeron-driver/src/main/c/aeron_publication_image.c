@@ -762,15 +762,23 @@ int aeron_publication_image_insert_packet(
         return 0;
     }
 
-    const bool is_heartbeat = 0 == payload_length;
+    bool is_heartbeat;
     const int64_t packet_position = aeron_logbuffer_compute_position(
         term_id, term_offset, image->position_bits_to_shift, image->initial_term_id);
-    const int64_t proposed_position = packet_position + payload_length;
-
-    if (!aeron_publication_image_is_flow_control_over_run(image, proposed_position))
+    int64_t packet_end_position;
+    if (0 == payload_length)
     {
-        const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
+        is_heartbeat = true;
+        packet_end_position = packet_position;
+    }
+    else
+    {
+        is_heartbeat = false;
+        packet_end_position = packet_position + (int64_t)length;
+    }
 
+    if (!aeron_publication_image_is_flow_control_over_run(image, packet_end_position))
+    {
         if (is_heartbeat)
         {
             const int64_t potential_window_bottom = image->last_sm_position - term_length;
@@ -778,6 +786,7 @@ int aeron_publication_image_insert_packet(
 
             if (packet_position >= publication_window_bottom)
             {
+                const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
                 aeron_publication_image_track_connection(image, destination, addr, now_ns);
                 AERON_SET_RELEASE(image->time_of_last_packet_ns, now_ns);
 
@@ -814,7 +823,7 @@ int aeron_publication_image_insert_packet(
                     }
                 }
 
-                aeron_counter_propose_max_release(image->rcv_hwm_position.value_addr, proposed_position);
+                aeron_counter_propose_max_release(image->rcv_hwm_position.value_addr, packet_position);
                 aeron_counter_increment_release(image->heartbeats_received_counter);
             }
             else
@@ -824,6 +833,7 @@ int aeron_publication_image_insert_packet(
         }
         else if (!aeron_publication_image_is_flow_control_under_run(image, packet_position))
         {
+            const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
             aeron_publication_image_track_connection(image, destination, addr, now_ns);
             AERON_SET_RELEASE(image->time_of_last_packet_ns, now_ns);
 
@@ -832,10 +842,11 @@ int aeron_publication_image_insert_packet(
 
             aeron_term_rebuilder_insert(term_buffer + term_offset, buffer, length);
 
-            aeron_counter_propose_max_release(image->rcv_hwm_position.value_addr, proposed_position);
+            aeron_counter_propose_max_release(image->rcv_hwm_position.value_addr, packet_position + payload_length);
         }
-        else if (proposed_position >= (image->last_sm_position - image->max_receiver_window_length))
+        else if (packet_position >= (image->last_sm_position - image->max_receiver_window_length))
         {
+            const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
             aeron_publication_image_track_connection(image, destination, addr, now_ns);
         }
     }

@@ -1690,3 +1690,90 @@ TEST_F(PublicationImageTest, shouldNotSetTimestampsIfTimestampOffsetDoNotFitTheF
     EXPECT_EQ(0, *reinterpret_cast<int64_t*>(&data[224]));
     EXPECT_EQ(0, *reinterpret_cast<int64_t*>(&data[240]));
 }
+
+TEST_F(PublicationImageTest, shouldUseRawPacketLengthWhenPerformingOverflowChecks)
+{
+    sockaddr_storage addr;
+    uint8_t data[128];
+    memset(&data, 0, sizeof(data));
+    aeron_publication_image_t image;
+    image.initial_term_id = 0;
+    int64_t overRuns = 0;
+    int64_t underRuns = 0;
+    image.flow_control_over_runs_counter = &overRuns;
+    image.flow_control_under_runs_counter = &underRuns;
+    image.invalidation_reason = nullptr;
+    int32_t term_length = 64 * 1024;
+    image.term_length_mask = term_length - 1;
+    image.position_bits_to_shift = (size_t)aeron_number_of_trailing_zeroes(term_length);
+    image.initial_term_id = -13;
+    int32_t term_id = 7;
+    int32_t packet_length = 96;
+    int32_t term_offset = (term_length >> 1) - packet_length;
+    image.active_term_id = term_id;
+    int64_t initial_position = aeron_logbuffer_compute_position(
+        term_id, 0, image.position_bits_to_shift, image.initial_term_id);
+    image.last_overrun_threshold = initial_position + (term_length >> 1);
+    image.last_sm_position = initial_position + term_length;
+    aeron_receive_destination_t destination;
+
+    auto *frame1 = reinterpret_cast<aeron_data_header_t *>(&data[0]);
+    frame1->frame_header.frame_length = 64;
+    frame1->frame_header.type = AERON_HDR_TYPE_DATA;
+    frame1->frame_header.version = AERON_FRAME_HEADER_VERSION;
+    frame1->frame_header.flags = 0;
+    frame1->term_offset = term_offset;
+
+    auto *frame2 = reinterpret_cast<aeron_data_header_t *>(&data[frame1->frame_header.frame_length]);
+    frame2->frame_header.frame_length = 192;
+    frame2->frame_header.type = AERON_HDR_TYPE_PAD;
+    frame2->frame_header.version = AERON_FRAME_HEADER_VERSION;
+    frame2->frame_header.flags = 0;
+    frame2->term_offset = term_offset + frame1->frame_header.frame_length;
+
+    EXPECT_EQ(packet_length, aeron_publication_image_insert_packet(
+        &image, &destination, term_id, term_offset, data, packet_length, &addr, nullptr));
+
+    EXPECT_EQ(0, overRuns);
+    EXPECT_EQ(1, underRuns);
+}
+
+TEST_F(PublicationImageTest, shouldUsePacketPositionWhenPerformingOverflowChecksForHeartbeat)
+{
+    sockaddr_storage addr;
+    uint8_t data[32];
+    memset(&data, 0, sizeof(data));
+    aeron_publication_image_t image;
+    image.initial_term_id = 0;
+    int64_t overRuns = 0;
+    int64_t underRuns = 0;
+    image.flow_control_over_runs_counter = &overRuns;
+    image.flow_control_under_runs_counter = &underRuns;
+    image.invalidation_reason = nullptr;
+    int32_t term_length = 64 * 1024;
+    image.term_length_mask = term_length - 1;
+    image.position_bits_to_shift = (size_t)aeron_number_of_trailing_zeroes(term_length);
+    image.initial_term_id = -13;
+    int32_t term_id = 7;
+    int32_t packet_length = 32;
+    int32_t term_offset = term_length >> 1;
+    image.active_term_id = term_id;
+    int64_t initial_position = aeron_logbuffer_compute_position(
+        term_id, 0, image.position_bits_to_shift, image.initial_term_id);
+    image.last_overrun_threshold = initial_position + (term_length >> 1);
+    image.last_sm_position = INT64_MAX;
+    aeron_receive_destination_t destination;
+
+    auto *frame1 = reinterpret_cast<aeron_data_header_t *>(&data[0]);
+    frame1->frame_header.frame_length = 0;
+    frame1->frame_header.type = AERON_HDR_TYPE_DATA;
+    frame1->frame_header.version = AERON_FRAME_HEADER_VERSION;
+    frame1->frame_header.flags = 0;
+    frame1->term_offset = term_offset;
+
+    EXPECT_EQ(packet_length, aeron_publication_image_insert_packet(
+        &image, &destination, term_id, term_offset, data, packet_length, &addr, nullptr));
+
+    EXPECT_EQ(0, overRuns);
+    EXPECT_EQ(1, underRuns);
+}
