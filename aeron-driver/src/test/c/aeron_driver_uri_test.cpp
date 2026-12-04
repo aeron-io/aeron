@@ -87,6 +87,48 @@ TEST_F(DriverUriTest, shouldParsePublicationParamLingerTimeout)
     EXPECT_EQ(params.linger_timeout_ns, 7777u);
 }
 
+TEST_F(DriverUriTest, shouldParseZeroUntetheredLingerTimeout)
+{
+    aeron_driver_uri_publication_params_t publication_params;
+    aeron_driver_uri_subscription_params_t subscription_params;
+    m_context->untethered_window_limit_timeout_ns = 5000000000;
+    m_context->untethered_linger_timeout_ns = 3000000000;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|untethered-linger-timeout=0", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &publication_params, &m_conductor, false), 0);
+    EXPECT_EQ(publication_params.untethered_linger_timeout_ns, 0);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &subscription_params, &m_conductor), 0);
+    EXPECT_EQ(subscription_params.untethered_linger_timeout_ns, 0);
+}
+
+TEST_F(DriverUriTest, shouldUseUntetheredLingerTimeoutFromContextWhenNotInUri)
+{
+    aeron_driver_uri_publication_params_t publication_params;
+    aeron_driver_uri_subscription_params_t subscription_params;
+    m_context->untethered_window_limit_timeout_ns = 5000000000;
+    m_context->untethered_linger_timeout_ns = 3000000000;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &publication_params, &m_conductor, false), 0);
+    EXPECT_EQ(publication_params.untethered_linger_timeout_ns, 3000000000);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &subscription_params, &m_conductor), 0);
+    EXPECT_EQ(subscription_params.untethered_linger_timeout_ns, 3000000000);
+}
+
+TEST_F(DriverUriTest, shouldUseUntetheredWindowLimitTimeoutWhenLingerTimeoutIsNotSet)
+{
+    aeron_driver_uri_publication_params_t publication_params;
+    aeron_driver_uri_subscription_params_t subscription_params;
+    m_context->untethered_window_limit_timeout_ns = 5000000000;
+    m_context->untethered_linger_timeout_ns = AERON_NULL_VALUE;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|untethered-window-limit-timeout=444ms", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &publication_params, &m_conductor, false), 0);
+    EXPECT_EQ(publication_params.untethered_linger_timeout_ns, 444000000);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &subscription_params, &m_conductor), 0);
+    EXPECT_EQ(subscription_params.untethered_linger_timeout_ns, 444000000);
+}
+
 TEST_F(DriverUriTest, shouldParsePublicationParamUdpTermLength)
 {
     aeron_driver_uri_publication_params_t params;
