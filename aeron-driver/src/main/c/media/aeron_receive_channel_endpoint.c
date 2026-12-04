@@ -97,11 +97,12 @@ int aeron_receive_channel_endpoint_create(
     _endpoint->receiver_id = context->next_receiver_id++;
     _endpoint->receiver_proxy = context->receiver_proxy;
 
-    _endpoint->short_sends_counter = aeron_system_counter_addr(system_counters, AERON_SYSTEM_COUNTER_SHORT_SENDS);
     _endpoint->possible_ttl_asymmetry_counter = aeron_system_counter_addr(
         system_counters, AERON_SYSTEM_COUNTER_POSSIBLE_TTL_ASYMMETRY);
     _endpoint->errors_frames_sent_counter = aeron_system_counter_addr(
         system_counters, AERON_SYSTEM_COUNTER_ERROR_FRAMES_SENT);
+    _endpoint->status_messages_sent_counter = aeron_system_counter_addr(
+        system_counters, AERON_SYSTEM_COUNTER_STATUS_MESSAGES_SENT);
 
     _endpoint->cached_clock = context->receiver_cached_clock;
 
@@ -233,7 +234,7 @@ int aeron_receive_channel_endpoint_send(
     struct sockaddr_storage *address,
     struct iovec *iov)
 {
-    int64_t min_bytes_sent = (int64_t)iov->iov_len;
+    int64_t target_bytes_sent = (int64_t)iov->iov_len;
     int64_t bytes_sent = 0;
 
     if (AERON_C_COND_EXPECT(NULL != endpoint->control_loss_generator, 0) &&
@@ -243,34 +244,36 @@ int aeron_receive_channel_endpoint_send(
             (const uint8_t *)iov->iov_base,
             (int32_t)iov->iov_len))
     {
-        return (int)min_bytes_sent;
+        return (int)target_bytes_sent;
     }
 
     const int sendmsg_result = destination->data_paths->send_func(
         destination->data_paths, &destination->transport, address, iov, 1, &bytes_sent);
 
-    if (0 <= sendmsg_result)
+    if (sendmsg_result < 0)
     {
-        min_bytes_sent = bytes_sent < min_bytes_sent ? bytes_sent : min_bytes_sent;
-    }
-    else
-    {
-        min_bytes_sent = sendmsg_result;
+        AERON_APPEND_ERR("%s", "");
+        aeron_udp_channel_transport_log_send_error(&destination->transport, address);
+        return 0;
     }
 
-    return (int)min_bytes_sent;
+    if (1 != sendmsg_result)
+    {
+        aeron_counter_increment(destination->transport.short_sends_counter);
+        return 0;
+    }
+
+    return (int)bytes_sent;
 }
 
 int aeron_receive_channel_endpoint_elicit_setup(
-    aeron_receive_channel_endpoint_t *endpoint,
-    int32_t stream_id,
-    int32_t session_id)
+    aeron_receive_channel_endpoint_t *endpoint, int32_t stream_id, int32_t session_id)
 {
     int work_count = 0;
     for (size_t i = 0, len = endpoint->destinations.length; i < len; i++)
     {
         aeron_receive_destination_t *destination = endpoint->destinations.array[i].destination;
-        int result = aeron_receive_channel_endpoint_send_sm(
+        if (0 != aeron_receive_channel_endpoint_send_sm(
             endpoint,
             destination,
             &destination->current_control_addr,
@@ -279,15 +282,10 @@ int aeron_receive_channel_endpoint_elicit_setup(
             0,
             0,
             0,
-            AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG);
-
-        if (result < 0)
+            AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG))
         {
-            AERON_APPEND_ERR("%s", "");
-            return -1;
+            work_count++;
         }
-
-        work_count += result;
     }
 
     return work_count;
@@ -330,16 +328,12 @@ int aeron_receive_channel_endpoint_send_sm(
     iov.iov_base = buffer;
     iov.iov_len = (size_t)frame_length;
 
-    int bytes_sent = aeron_receive_channel_endpoint_send(endpoint, destination, control_addr, &iov);
-    if (bytes_sent != (int)iov.iov_len)
+    int result = aeron_receive_channel_endpoint_send(endpoint, destination, control_addr, &iov);
+    if (0 != result)
     {
-        if (bytes_sent >= 0)
-        {
-            aeron_counter_increment(endpoint->short_sends_counter);
-        }
+        aeron_counter_increment_release(endpoint->status_messages_sent_counter);
     }
-
-    return bytes_sent;
+    return result;
 }
 
 int aeron_receive_channel_endpoint_send_nak(
@@ -370,13 +364,6 @@ int aeron_receive_channel_endpoint_send_nak(
     iov.iov_len = sizeof(aeron_nak_header_t);
 
     int bytes_sent = aeron_receive_channel_endpoint_send(endpoint, destination, addr, &iov);
-    if (bytes_sent != (int)iov.iov_len)
-    {
-        if (bytes_sent >= 0)
-        {
-            aeron_counter_increment(endpoint->short_sends_counter);
-        }
-    }
 
     aeron_driver_nak_message_func_t send_nak_message = endpoint->send_nak_message;
     if (NULL != send_nak_message)
@@ -422,16 +409,7 @@ int aeron_receive_channel_endpoint_send_rttm(
     iov.iov_base = buffer;
     iov.iov_len = sizeof(aeron_rttm_header_t);
 
-    int bytes_sent = aeron_receive_channel_endpoint_send(endpoint, destination, addr, &iov);
-    if (bytes_sent != (int)iov.iov_len)
-    {
-        if (bytes_sent >= 0)
-        {
-            aeron_counter_increment(endpoint->short_sends_counter);
-        }
-    }
-
-    return bytes_sent;
+    return aeron_receive_channel_endpoint_send(endpoint, destination, addr, &iov);
 }
 
 int aeron_receive_channel_endpoint_send_response_setup(
@@ -456,16 +434,7 @@ int aeron_receive_channel_endpoint_send_response_setup(
 
     iov.iov_base = buffer;
     iov.iov_len = sizeof(aeron_response_setup_header_t);
-    int bytes_sent = aeron_receive_channel_endpoint_send(endpoint, destination, addr, &iov);
-    if (bytes_sent != (int)iov.iov_len)
-    {
-        if (bytes_sent >= 0)
-        {
-            aeron_counter_increment(endpoint->short_sends_counter);
-        }
-    }
-
-    return bytes_sent;
+    return aeron_receive_channel_endpoint_send(endpoint, destination, addr, &iov);
 }
 
 int aeron_receiver_channel_endpoint_send_error_frame(
@@ -498,18 +467,10 @@ int aeron_receiver_channel_endpoint_send_error_frame(
     iov.iov_base = buffer;
     iov.iov_len = (unsigned long)frame_length;
     int bytes_sent = aeron_receive_channel_endpoint_send(channel_endpoint, destination, control_addr, &iov);
-    if (bytes_sent != (int)iov.iov_len)
-    {
-        if (bytes_sent >= 0)
-        {
-            aeron_counter_increment(channel_endpoint->short_sends_counter);
-        }
-    }
-    else
+    if (0 != bytes_sent)
     {
         aeron_counter_increment(channel_endpoint->errors_frames_sent_counter);
     }
-
     return bytes_sent;
 }
 
@@ -1141,17 +1102,9 @@ int aeron_receive_channel_endpoint_add_pending_setup_destination(
     if (destination->conductor_fields.udp_channel->has_explicit_control)
     {
         if (aeron_driver_receiver_add_pending_setup(
-            receiver, endpoint, destination, session_id, stream_id, &udp_channel->local_control) < 0)
+            receiver, endpoint, destination, session_id, stream_id, &udp_channel->local_control, true) < 0)
         {
-            AERON_APPEND_ERR("%s", "Failed to add pending setup for receiver");
-            return -1;
-        }
-
-        if (aeron_receive_channel_endpoint_send_sm(
-            endpoint, destination, &destination->current_control_addr, stream_id, session_id, 0, 0, 0,
-            AERON_STATUS_MESSAGE_HEADER_SEND_SETUP_FLAG) < 0)
-        {
-            AERON_APPEND_ERR("%s", "Failed to send sm for receiver");
+            AERON_APPEND_ERR("streamId=%" PRIi32 " session_id=%" PRIi32, stream_id, session_id);
             return -1;
         }
 

@@ -96,6 +96,17 @@ TEST_F(DriverUriTest, shouldParsePublicationParamUdpTermLength)
     EXPECT_EQ(params.term_length, 131072u);
 }
 
+TEST_F(DriverUriTest, shouldUseTheLastValueOfARepeatedPublicationParam)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE(
+        "aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=1408|term-length=131072|mtu=4096", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), 0);
+    EXPECT_EQ(params.term_length, 131072u);
+    EXPECT_EQ(params.mtu_length, 4096u);
+}
+
 TEST_F(DriverUriTest, shouldParsePublicationParamIpcTermLength)
 {
     aeron_driver_uri_publication_params_t params;
@@ -239,6 +250,43 @@ TEST_F(DriverUriTest, shouldErrorParsingTooLargeTermIdRange)
         "aeron:ipc?term-length=65536|init-term-id=-2147483648|term-id=0|term-offset=0", &m_uri), 0);
     EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1);
     EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Param difference greater than 2^31 - 1"));
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr(" term-id=0"));
+}
+
+TEST_F(DriverUriTest, shouldParsePublicationPositionParamsAsDecimal)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?init-term-id=010|term-id=011|term-offset=0128", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), 0) << aeron_errmsg();
+    EXPECT_EQ(params.initial_term_id, 10);
+    EXPECT_EQ(params.term_id, 11);
+    EXPECT_EQ(params.term_offset, 128u);
+}
+
+TEST_F(DriverUriTest, shouldRejectTermOffsetThatIsNotAnInt32)
+{
+    const char *values[] = { "64abc", "0x40", " 64", "4294967360" };
+
+    for (const char *value : values)
+    {
+        aeron_driver_uri_publication_params_t params;
+        std::string uri = std::string("aeron:ipc?init-term-id=10|term-id=11|term-offset=") + value;
+
+        EXPECT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+        EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1) << value;
+        EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse term-offset=")) << value;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectNegativeTermOffset)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?init-term-id=10|term-id=11|term-offset=-32", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, true), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("term-offset=-32 out of range"));
 }
 
 TEST_F(DriverUriTest, shouldParsePublicationSessionId)
@@ -267,6 +315,24 @@ TEST_F(DriverUriTest, shouldErrorParsingOutOfRangeSessionId)
     EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
 }
 
+TEST_F(DriverUriTest, shouldErrorWhenIpcSessionIdTagDoesNotReferenceIpcPublication)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?session-id=tag:1002", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("must reference an IPC publication"));
+}
+
+TEST_F(DriverUriTest, shouldErrorWhenEntityTagIsReserved)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?tags=1001,-1", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("-1 tag is reserved"));
+}
+
 TEST_F(DriverUriTest, shouldParseSubscriptionParamReliable)
 {
     aeron_driver_uri_subscription_params_t params;
@@ -274,6 +340,15 @@ TEST_F(DriverUriTest, shouldParseSubscriptionParamReliable)
     EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|reliable=false", &m_uri), 0);
     EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), 0);
     EXPECT_EQ(params.is_reliable, false);
+}
+
+TEST_F(DriverUriTest, shouldRejectSubscriptionParamReliableThatIsNotExactlyTrueOrFalse)
+{
+    aeron_driver_uri_subscription_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|reliable=true1", &m_uri), 0);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse reliable=true1 as bool from URI"));
 }
 
 TEST_F(DriverUriTest, shouldParseSubscriptionParamReliableDefault)
@@ -317,6 +392,40 @@ TEST_F(DriverUriTest, shouldDefaultMediaReceiveTimestampOffsetToAeronNullValue)
     int32_t offset = 0;
     ASSERT_NE(-1, aeron_driver_uri_get_timestamp_offset(&m_uri, "media-rcv-ts-offset", &offset));
     EXPECT_EQ(AERON_NULL_VALUE, offset);
+}
+
+TEST_F(DriverUriTest, shouldParseTimestampOffsetAsDecimal)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|channel-rcv-ts-offset=016", &m_uri), 0);
+
+    int32_t offset = 0;
+    ASSERT_EQ(0, aeron_driver_uri_get_timestamp_offset(&m_uri, "channel-rcv-ts-offset", &offset)) << aeron_errmsg();
+    EXPECT_EQ(16, offset);
+}
+
+TEST_F(DriverUriTest, shouldRejectTimestampOffsetThatIsNotADecimalInt32)
+{
+    const char *values[] = { "0x10", " 8", "8abc", "4294967304" };
+
+    for (const char *value : values)
+    {
+        std::string uri = std::string("aeron:udp?endpoint=224.10.9.8|channel-snd-ts-offset=") + value;
+        ASSERT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+
+        int32_t offset = 0;
+        EXPECT_EQ(-1, aeron_driver_uri_get_timestamp_offset(&m_uri, "channel-snd-ts-offset", &offset)) << uri;
+        EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Invalid channel-snd-ts-offset")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectEntityTagThatIsNotDecimal)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?tags=1001, 1002", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("Entity tag invalid:  1002"));
 }
 
 TEST_F(DriverUriTest, shouldParseAndDefaultResponseCorrelationId)
@@ -401,12 +510,70 @@ TEST_F(DriverUriTest, shouldFailWithPublicationWindowMoreThanHalfTermLength)
     EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("pub-wnd=262144 must not exceed half the term-length=65536"));
 }
 
+TEST_F(DriverUriTest, shouldFailWithMtuGreaterThanMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=16384", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()),
+        ::testing::HasSubstr(
+            "MTU greater than max message length for term length: mtu=16384 maxMessageLength=8192 termLength=65536"));
+}
+
+TEST_F(DriverUriTest, shouldFailWithIpcMtuGreaterThanMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?term-length=65536|mtu=8224", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("mtu=8224 maxMessageLength=8192"));
+}
+
+TEST_F(DriverUriTest, shouldAcceptMtuEqualToMaxMessageLengthForTermLength)
+{
+    aeron_driver_uri_publication_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|term-length=65536|mtu=8192", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), 0) << aeron_errmsg();
+    EXPECT_EQ(params.mtu_length, 8192u);
+    EXPECT_EQ(params.term_length, 65536u);
+}
+
 TEST_F(DriverUriTest, ipcResponseChannels)
 {
     EXPECT_EQ(0, AERON_URI_PARSE("aeron:ipc?control-mode=response|alias=client1", &m_uri));
     aeron_driver_uri_subscription_params_t params = {};
     aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor);
     EXPECT_TRUE(params.is_response);
+}
+
+TEST_F(DriverUriTest, shouldAcceptStreamIdParamThatMatchesThePublication)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?alias=x|stream-id=42", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), 0) << aeron_errmsg();
+}
+
+TEST_F(DriverUriTest, shouldAcceptPublicationWithoutStreamIdParam)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:8080", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), 0) << aeron_errmsg();
+}
+
+TEST_F(DriverUriTest, shouldRejectStreamIdParamThatDoesNotMatchThePublication)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=localhost:8080|stream-id=-19", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 2112), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()), ::testing::HasSubstr("stream-id=-19 does not match provided streamId=2112"));
+}
+
+TEST_F(DriverUriTest, shouldRejectStreamIdParamThatIsNotANumber)
+{
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?stream-id=abc", &m_uri), 0);
+    EXPECT_EQ(aeron_publication_params_validate_stream_id(&m_uri, 42), -1);
+    EXPECT_THAT(std::string(aeron_errmsg()), ::testing::HasSubstr("could not parse stream-id=abc"));
 }
 
 class UriResolverTest : public testing::Test

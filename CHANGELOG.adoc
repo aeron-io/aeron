@@ -6,6 +6,67 @@
 
 === Changelog
 
+* **[Client/C]** Parse channel URI numbers as decimal and reject an invalid multicast ttl, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2277[#2277])
+* **[Driver/C]** Check publication entity tags and session-id tag values as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2276[#2276])
+* **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
+(https://github.com/aeron-io/aeron/pull/2275[#2275])
+* **[Cluster]** Restart follower election after leader timeout during replay.
+(https://github.com/aeron-io/aeron/pull/2272[#2272])
+* **[Driver/C]** Ensure that `Bytes currently mapped` is correctly decremented when a log buffer is freed.
+* **[Client/C]** Pass each fragment's own frame to the reserved value supplier.
+(https://github.com/aeron-io/aeron/pull/2273[#2273])
+* **[Client/C]** Validate `counter_id` in all `aeron_counter_manager/reader` operations that accept it.
+* **[Archive/Java]** Remove legacy migration tasks.
+* **[Client/C]** Skip counters with an invalid `label_length` in `aeron_counters_reader_foreach_counter`.
+* **[Driver/C]** Reject `AERON_COMMAND_TERMINATE_DRIVER` command with invalid `token_length`.
+* **[Driver/C]** Reject `AERON_COMMAND_REJECT_IMAGE` command with invalid `reason_length`.
+* **[Archive/C]** Release images retained by `aeron_archive_persistent_subscription_t` upon close/clean up.
+(https://github.com/aeron-io/aeron/issues/2264[#2264])
+* **[Archive]** Ignore empty fragments when checking for page straddle.
+(https://github.com/aeron-io/aeron/pull/2263[#2263], fixes https://github.com/aeron-io/aeron/issues/2261[#2261])
+* **[Archive/C]** Fix leak in `aeron_archive_context_duplicate` on error.
+(https://github.com/aeron-io/aeron/pull/2265[#2265]).
+* **[Archive/C]** Close publication when `add_recorded_publication/aeron_archive_add_recorded_exclusive_publication`
+fails. (https://github.com/aeron-io/aeron/pull/2266[#2266]).
+* **[Cluster]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ConsensusModuleAgent/ClusteredServiceAgent`
+to minimize latency (e.g. ingress connect).
+* **[Archive]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ArchiveConductor` to minimize connect latency.
+* **[Archive]** Close, rather than revoke, an aborted replay that does not signal its end of stream.
+(https://github.com/aeron-io/aeron/pull/2260[#2260], fixes https://github.com/aeron-io/aeron/issues/2259[#2259])
+* **[Archive Client/C{plus}{plus} Wrapper]** Use acquire semantics when reading counter value in
+`aeron::concurrent::CountersReader::getCounterValue`.
+* **[Archive Client/C{plus}{plus} Wrapper]** Delete ArchiveContext, AsyncConnect, and AeronArchive copy/move constructor
+and assignment.
+* **[Archive Client/C{plus}{plus} Wrapper]** Delete ReplayMerge copy constructor and assignment. Add `ReplayMerge` move
+constructor and assignment.
+* **[Archive Client/C{plus}{plus} Wrapper]** Introduce AeronArchive AsyncConnect destructor to close and delete
+`aeron_archive_async_connect_t` that has not completed.
+* **[Archive Client/C]** Introduce `aeron_archive_async_connect_close` to have ability to close and delete
+`aeron_archive_async_connect_t` that has not completed.
+* **[Driver/C]** Make aeron driver context keep own copy of `resolver_name`, `resolver_interface`,
+`resolver_bootstrap_neighbor`, `name_resolver_init_args`.
+* **[Client/C]** Avoid buffer overflow in `aeron_subscription_try_resolve_channel_endpoint_port` if subscription
+channel larger than uri.
+* **[Driver/C]** Don’t enable `SO_REUSEPORT` socket option on Linux for multicast transport.
+* **[Driver/C]** Fix failed setup-eliciting status message leaves the session pending setup forever.
+(https://github.com/aeron-io/aeron/issues/2251[#2251])
+* **[Driver/C]** Do not increment `Short Sends` counter in case of a send error.
+* **[Driver/C]** Sender/receiver now treat UDP send errors as warning just like Java does.
+* **[Client/C]** Fix `aeron_logbuffer_metadata_init` release semantics. (https://github.com/aeron-io/aeron/pull/2256[#2256])
+* **[Client/C]** Validate that the number of counters in metadata buffer contains at least the number of counters in
+values buffer for `aeron_counters_reader`. (https://github.com/aeron-io/aeron/issues/2252)
+* **[Archive/Java]** Only print the descriptor of non-`VALID` recordings in `ArchiveTool#dump`.
+(https://github.com/aeron-io/aeron/pull/2253[#2253])
+* **[Driver/C]** Log control/endpoint address re-resolution errors as warnings.
+* **[Client/Java]** Fix `BufferBuilder` limit validation to allow setting limit equal to capacity.
+(https://github.com/aeron-io/aeron/pull/2246[#2246])
+* **[Client/C]** Stop polling for async resources if client conductor is being shutdown.
+(https://github.com/aeron-io/aeron/issues/2245[#2245])
+* **[Cluster]** Exit after invoking `EgressListenerExtension` when dealing with unknown schema messages in
+`Aeron#pollEgress`.
+* **[Cluster]** Fix `ClusterCounters.find` so that the last counter is also found.
 * **[Cluster]** Fix overlapping elections losing messages and leaving the cluster unavailable or in a diverged state.
 (https://github.com/aeron-io/aeron/pull/2212[#2212])
 * **Breaking:** **[aeron-test-support]** Remove `RemoteLauncherServer` and `RemoteLauncherClient` classes.
@@ -33,15 +94,62 @@ callback. (https://github.com/aeron-io/aeron/issues/2226[#2226])
 encounters an unrecoverable error, i.e. prevent infinite polling loops while waiting for resources that will never
 arrive. (https://github.com/aeron-io/aeron/issues/2224[#2224])
 * **[Driver/C]** include a couple missing files from aeron client in `aeron_driver_static`.
-* **[Java]** Upgrade to https://github.com/aeron-io/agrona/releases/tag/2.7.1[Agrona 2.7.1].
-* **[Java]** Upgrade to https://github.com/aeron-io/simple-binary-encoding/releases/tag/1.42.0[SBE 1.42.0].
-* **[Java]** Upgrade to `Gradle` 9.9.1.
+* **[Java]** Upgrade to https://github.com/aeron-io/agrona/releases/tag/2.7.2[Agrona 2.7.2].
+* **[Java]** Upgrade to https://github.com/aeron-io/simple-binary-encoding/releases/tag/1.42.1[SBE 1.42.1].
+* **[Java]** Upgrade to `Gradle` 9.9.3.
 * **[Java]** Upgrade to `ByteBuddy` 1.18.17.
 * **[Java]** Upgrade to `Versions` 0.67.0.
 * **[Java]** Upgrade to `ASM` 9.11.1.
 * **[Java]** Upgrade to `jackson-dataformat-cbor` 3.3.0.
 * **[Java]** Upgrade to `jgit` 7.8.1.202611041320-r.
 * **[C]** Upgrade to `CMake` 4.4.5.
+
+== 1.54.3 (2026-11-25)
+
+* **[Archive/C]** Release images retained by `aeron_archive_persistent_subscription_t` upon close/clean up.
+(https://github.com/aeron-io/aeron/issues/2264[#2264])
+* **[Archive]** Ignore empty fragments when checking for page straddle.
+(https://github.com/aeron-io/aeron/pull/2263[#2263], fixes https://github.com/aeron-io/aeron/issues/2261[#2261])
+* **[Archive/C]** Fix leak in `aeron_archive_context_duplicate` on error.
+(https://github.com/aeron-io/aeron/pull/2265[#2265]).
+* **[Archive/C]** Close publication when `add_recorded_publication/aeron_archive_add_recorded_exclusive_publication`
+fails. (https://github.com/aeron-io/aeron/pull/2266[#2266]).
+* **[Cluster]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ConsensusModuleAgent/ClusteredServiceAgent`
+to minimize latency (e.g. ingress connect).
+* **[Archive]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ArchiveConductor` to minimize connect latency.
+* **[Archive]** Close, rather than revoke, an aborted replay that does not signal its end of stream.
+(https://github.com/aeron-io/aeron/pull/2260[#2260], fixes https://github.com/aeron-io/aeron/issues/2259[#2259])
+* **[Archive Client/C{plus}{plus} Wrapper]** Use acquire semantics when reading counter value in
+`aeron::concurrent::CountersReader::getCounterValue`.
+* **[Client/Java]** Clear nak-delay, untethered timeouts and spies-simulate-connection in `ChannelUriStringBuilder`.
+(https://github.com/aeron-io/aeron/pull/2258[#2258])
+* **[Driver/C]** Make aeron driver context keep own copy of `resolver_name`, `resolver_interface`,
+`resolver_bootstrap_neighbor`, `name_resolver_init_args`.
+* **[Client/C]** Avoid buffer overflow in `aeron_subscription_try_resolve_channel_endpoint_port` if subscription
+channel larger than uri.
+* **[Driver/C]** Don’t enable `SO_REUSEPORT` socket option on Linux for multicast transport.
+* **[Driver/C]** Fix failed setup-eliciting status message leaves the session pending setup forever.
+(https://github.com/aeron-io/aeron/issues/2251[#2251])
+* **[Driver/C]** Do not increment `Short Sends` counter in case of a send error.
+* **[Driver/C]** Sender/receiver now treat UDP send errors as warning just like Java does.
+* **[Client/C]** Fix `aeron_logbuffer_metadata_init` release semantics. (https://github.com/aeron-io/aeron/pull/2256[#2256])
+* **[Client/C]** Validate that the number of counters in metadata buffer contains at least the number of counters in
+values buffer for `aeron_counters_reader`. (https://github.com/aeron-io/aeron/issues/2252)
+* **[Archive/Java]** Only print the descriptor of non-`VALID` recordings in `ArchiveTool#dump`.
+(https://github.com/aeron-io/aeron/pull/2253[#2253])
+* **[Driver/C]** Log control/endpoint address re-resolution errors as warnings.
+* **[Client/Java]** Fix `BufferBuilder` limit validation to allow setting limit equal to capacity.
+(https://github.com/aeron-io/aeron/pull/2246[#2246])
+* **[Client/C]** Stop polling for async resources if client conductor is being shutdown.
+(https://github.com/aeron-io/aeron/issues/2245[#2245])
+* **[Cluster]** Exit after invoking `EgressListenerExtension` when dealing with unknown schema messages in
+`Aeron#pollEgress`.
+* **[Cluster]** Fix `ClusterCounters.find` so that the last counter is also found.
+* **[Cluster]** Fix overlapping elections losing messages and leaving the cluster unavailable or in a diverged state.
+(https://github.com/aeron-io/aeron/pull/2212[#2212])
+* **[Java]** Upgrade to https://github.com/aeron-io/agrona/releases/tag/2.7.2[Agrona 2.7.2].
+* **[Java]** Upgrade to https://github.com/aeron-io/simple-binary-encoding/releases/tag/1.42.1[SBE 1.42.1].
+* **[Java]** Upgrade to `Gradle` 9.9.2.
 
 == 1.54.2 (2026-11-11)
 

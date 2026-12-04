@@ -76,6 +76,7 @@ typedef struct aeron_network_publication_stct
         int64_t clean_position;
         int64_t time_of_last_activity_ns;
         int64_t last_snd_pos;
+        aeron_udp_channel_t *flow_control_channel;
     }
     conductor_fields;
 
@@ -147,7 +148,6 @@ typedef struct aeron_network_publication_stct
         aeron_driver_publication_revoke_func_t publication_revoke;
     } log;
 
-    volatile int64_t *short_sends_counter;
     volatile int64_t *heartbeats_sent_counter;
     volatile int64_t *sender_flow_control_limits_counter;
     volatile int64_t *retransmits_sent_counter;

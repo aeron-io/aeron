@@ -112,6 +112,10 @@ TEST_F(NetutilTest, shouldParseValidNamedInterfaces)
     ASSERT_STREQ("lo", named_interface.name);
     ASSERT_EQ(65535, named_interface.port);
 
+    ASSERT_EQ(0, aeron_parse_named_interface("{lo}:010", &named_interface));
+    ASSERT_STREQ("lo", named_interface.name);
+    ASSERT_EQ(10, named_interface.port);
+
     ASSERT_EQ(0, aeron_parse_named_interface("{Ethernet 1}", &named_interface));
     ASSERT_STREQ("Ethernet 1", named_interface.name);
     ASSERT_EQ(0, named_interface.port);
@@ -146,9 +150,64 @@ TEST_F(NetutilTest, shouldReturnErrorIfParsedNamedInterfaceIsInvalid)
     ASSERT_EQ(-1, aeron_parse_named_interface("{eth0};1000", &named_interface));
     ASSERT_EQ(-1, aeron_parse_named_interface("{eth0}:1000:2000", &named_interface));
     ASSERT_EQ(-1, aeron_parse_named_interface("{eth0}:65536", &named_interface));
+    ASSERT_EQ(-1, aeron_parse_named_interface("{eth0}:80ab", &named_interface));
+    ASSERT_EQ(-1, aeron_parse_named_interface("{eth0}:0x50", &named_interface));
     ASSERT_EQ(-1, aeron_parse_named_interface("{}", &named_interface));
 
     auto too_long_name = std::string(IF_NAMESIZE, 'x');
     auto input = "{" + too_long_name + "}";
     ASSERT_EQ(-1, aeron_parse_named_interface(input.c_str(), &named_interface));
+}
+
+TEST_F(NetutilTest, shouldParsePortAsDecimal)
+{
+    EXPECT_EQ(40456, aeron_udp_port_resolver("40456", false));
+    EXPECT_EQ(40456, aeron_udp_port_resolver(":40456", false));
+    EXPECT_EQ(10, aeron_udp_port_resolver("010", false));
+    EXPECT_EQ(0, aeron_udp_port_resolver("0", false));
+    EXPECT_EQ(65535, aeron_udp_port_resolver("65535", false));
+    EXPECT_EQ(0, aeron_udp_port_resolver("", true));
+}
+
+TEST_F(NetutilTest, shouldRejectPortThatIsNotDecimalDigits)
+{
+    const char *values[] = { "40456abc", "0x10", "+80", " 80", "-1", "65536", "99999999999999999999999", "" };
+
+    for (const char *value : values)
+    {
+        EXPECT_EQ(-1, aeron_udp_port_resolver(value, false)) << "'" << value << "'";
+    }
+}
+
+TEST_F(NetutilTest, shouldParseInterfacePrefixLengthAsDecimal)
+{
+    struct sockaddr_storage addr = {};
+    size_t prefixlen = 0;
+
+    ASSERT_EQ(0, aeron_interface_parse_and_resolve("127.0.0.1/010", &addr, &prefixlen)) << aeron_errmsg();
+    EXPECT_EQ(10u, prefixlen);
+
+    ASSERT_EQ(0, aeron_interface_parse_and_resolve("127.0.0.1:40456/24", &addr, &prefixlen)) << aeron_errmsg();
+    EXPECT_EQ(24u, prefixlen);
+
+    ASSERT_EQ(0, aeron_interface_parse_and_resolve("127.0.0.1/0", &addr, &prefixlen)) << aeron_errmsg();
+    EXPECT_EQ(0u, prefixlen);
+
+    ASSERT_EQ(0, aeron_interface_parse_and_resolve("127.0.0.1", &addr, &prefixlen)) << aeron_errmsg();
+    EXPECT_EQ(32u, prefixlen);
+
+    ASSERT_EQ(0, aeron_interface_parse_and_resolve("[::1]/0128", &addr, &prefixlen)) << aeron_errmsg();
+    EXPECT_EQ(128u, prefixlen);
+}
+
+TEST_F(NetutilTest, shouldRejectInterfacePrefixLengthThatIsNotDecimalDigits)
+{
+    struct sockaddr_storage addr = {};
+    size_t prefixlen = 0;
+    const char *values[] = { "127.0.0.1/24abc", "127.0.0.1/0x18", "127.0.0.1/+24", "127.0.0.1/-1", "127.0.0.1/33" };
+
+    for (const char *value : values)
+    {
+        EXPECT_EQ(-1, aeron_interface_parse_and_resolve(value, &addr, &prefixlen)) << value;
+    }
 }
