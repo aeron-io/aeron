@@ -347,6 +347,7 @@ void aeron_network_publication_close(
 
         aeron_retransmit_handler_close(&publication->retransmit_handler);
         publication->flow_control->fini(publication->flow_control);
+        aeron_udp_channel_delete(publication->conductor_fields.flow_control_channel);
 
         aeron_free(publication);
     }
