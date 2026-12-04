@@ -2740,7 +2740,7 @@ abstract class ArchiveConductor
 
         Recorder(final CountedErrorHandler errorHandler, final Archive.Context context)
         {
-            super(threadName(
+            super(threadName(context.properties(),
                 AERON_ARCHIVE_RECORDER_THREAD_NAME, AERON_ARCHIVE_RECORDER_THREAD_NAME_CLASSIC), errorHandler);
             totalWriteBytesCounter = context.totalWriteBytesCounter();
             totalWriteTimeCounter = context.totalWriteTimeCounter();
@@ -2788,7 +2788,7 @@ abstract class ArchiveConductor
 
         Replayer(final CountedErrorHandler errorHandler, final Archive.Context context)
         {
-            super(threadName(
+            super(threadName(context.properties(),
                 AERON_ARCHIVE_REPLAYER_THREAD_NAME, AERON_ARCHIVE_REPLAYER_THREAD_NAME_CLASSIC), errorHandler);
             totalReadBytesCounter = context.totalReadBytesCounter();
             totalReadTimeCounter = context.totalReadTimeCounter();

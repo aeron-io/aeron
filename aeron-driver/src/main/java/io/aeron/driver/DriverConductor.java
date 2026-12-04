@@ -245,7 +245,8 @@ public final class DriverConductor implements Agent
         clientCommandAdapter = new ClientCommandAdapter(ctx.countedErrorHandler(), toDriverCommands, clientProxy, this);
 
         lastCommandConsumerPosition = toDriverCommands.consumerPosition();
-        roleName = threadName(AERON_DRIVER_CONDUCTOR_THREAD_NAME, AERON_DRIVER_CONDUCTOR_THREAD_NAME_CLASSIC);
+        roleName = threadName(
+            ctx.properties(), AERON_DRIVER_CONDUCTOR_THREAD_NAME, AERON_DRIVER_CONDUCTOR_THREAD_NAME_CLASSIC);
 
     }
 
