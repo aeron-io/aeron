@@ -318,6 +318,7 @@ class MultiStackPropertiesTest
 
     static final class EchoService extends StubClusteredService
     {
+        @Override
         public void onSessionMessage(
             final ClientSession session,
             final long timestamp,
@@ -329,7 +330,6 @@ class MultiStackPropertiesTest
             echoMessage(session, buffer, offset, length);
         }
     }
-
 
     static final class RecordingProperties extends Properties
     {
@@ -350,6 +350,7 @@ class MultiStackPropertiesTest
             return unexpectedReads;
         }
 
+        @Override
         public String getProperty(final String key)
         {
             if (key.startsWith("aeron.") && !key.startsWith(EVENT_LOGGING_PREFIX))
@@ -366,11 +367,18 @@ class MultiStackPropertiesTest
             return super.getProperty(key);
         }
 
+        @Override
         public String getProperty(final String key, final String defaultValue)
         {
             final String value = getProperty(key);
 
             return null == value ? defaultValue : value;
+        }
+
+        @Override
+        public synchronized RecordingProperties clone()
+        {
+            return (RecordingProperties)super.clone();
         }
 
         private static boolean isAffinityRegistryWarningStream(
