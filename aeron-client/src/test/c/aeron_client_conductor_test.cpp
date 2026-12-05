@@ -389,6 +389,25 @@ public:
         }
     }
 
+    void transmitOnUnavailableCounter(aeron_async_add_counter_t *async)
+    {
+        char response_buffer[sizeof(aeron_counter_update_t)];
+        auto response = reinterpret_cast<aeron_counter_update_t *>(response_buffer);
+        int32_t counter_id = 11;
+
+        response->correlation_id = async->registration_id;
+        response->counter_id = counter_id;
+
+        if (aeron_broadcast_transmitter_transmit(
+            &m_to_clients,
+            AERON_RESPONSE_ON_UNAVAILABLE_COUNTER,
+            response_buffer,
+            sizeof(aeron_counter_update_t)) < 0)
+        {
+            throw std::runtime_error("error transmitting ON_UNAVAILABLE_COUNTER: " + std::string(aeron_errmsg()));
+        }
+    }
+
 protected:
     aeron_context_t *m_context = nullptr;
     bool m_conductor_isClosed = false;
@@ -1489,6 +1508,73 @@ TEST_F(ClientConductorTest, shouldSetIdleStartegy)
     EXPECT_NE(nullptr, m_context->idle_strategy_state);
     EXPECT_NE(func, m_context->idle_strategy_func);
     EXPECT_STREQ("200-50-1us-2500ns", m_context->idle_strategy_init_args);
+}
+
+static void aeron_client_conductor_test_close_handler_increment_counter(void *clientd)
+{
+    *((int *)clientd) = 1;
+}
+
+TEST_F(ClientConductorTest, shouldAddAndRemoveCloseHandler)
+{
+    aeron_client_handler_t close_handler;
+    close_handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+    int close_handler_counter = 0;
+
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &close_handler, &close_handler_counter)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &close_handler, nullptr)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_REMOVE_CLOSE_HANDLER, &close_handler, nullptr)) << aeron_errmsg();
+
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+    ASSERT_EQ(1, close_handler_counter);
+}
+
+static void aeron_client_conductor_test_counter_handler_increment_counter(void *clientd, aeron_counters_reader_t *counters_reader, int64_t registration_id, int32_t counter_id)
+{
+    *((int *)clientd) = 1;
+}
+
+TEST_F(ClientConductorTest, shouldAddAndRemoveAvailableCounterHandler)
+{
+    aeron_client_handler_t available_counter_handler;
+    available_counter_handler.on_available_counter = aeron_client_conductor_test_counter_handler_increment_counter;
+    int available_counter_counter = 0;
+
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER, &available_counter_handler, &available_counter_counter)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER, &available_counter_handler, nullptr)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_REMOVE_AVAILABLE_COUNTER, &available_counter_handler, nullptr)) << aeron_errmsg();
+
+    aeron_async_add_counter_t *aeron_async_add_counter = nullptr;
+    aeron_counter_t *counter = nullptr;
+    ASSERT_EQ(aeron_client_conductor_async_add_counter(&aeron_async_add_counter, &m_conductor, COUNTER_TYPE_ID, nullptr, 0, nullptr, 0), 0);
+    ASSERT_EQ(aeron_async_add_counter_poll(&counter, aeron_async_add_counter), 0) << aeron_errmsg();
+    ASSERT_TRUE(nullptr == counter);
+    transmitOnCounterReady(aeron_async_add_counter);
+    doWork();
+    ASSERT_EQ(1, available_counter_counter);
+}
+
+TEST_F(ClientConductorTest, shouldAddAndRemoveUnAvailableCounterHandler)
+{
+    aeron_client_handler_t unavailable_counter_handler;
+    unavailable_counter_handler.on_unavailable_counter = aeron_client_conductor_test_counter_handler_increment_counter;
+    int unavailable_counter_counter = 0;
+
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_UNAVAILABLE_COUNTER, &unavailable_counter_handler, &unavailable_counter_counter)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_UNAVAILABLE_COUNTER, &unavailable_counter_handler, nullptr)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_REMOVE_UNAVAILABLE_COUNTER, &unavailable_counter_handler, nullptr)) << aeron_errmsg();
+
+    aeron_async_add_counter_t *aeron_async_add_counter = nullptr;
+    aeron_counter_t *counter = nullptr;
+    ASSERT_EQ(aeron_client_conductor_async_add_counter(&aeron_async_add_counter, &m_conductor, COUNTER_TYPE_ID, nullptr, 0, nullptr, 0), 0);
+    ASSERT_EQ(aeron_async_add_counter_poll(&counter, aeron_async_add_counter), 0) << aeron_errmsg();
+    ASSERT_TRUE(nullptr == counter);
+    transmitOnCounterReady(aeron_async_add_counter);
+    transmitOnUnavailableCounter(aeron_async_add_counter);
+    doWork();
+    doWork();
+    ASSERT_EQ(1, unavailable_counter_counter);
 }
 
 TEST_F(ClientConductorTest, shouldRejectCloseHandlerIfClosed)

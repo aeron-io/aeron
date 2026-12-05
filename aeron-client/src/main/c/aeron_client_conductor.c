@@ -221,6 +221,8 @@ static void aeron_client_conductor_registering_resource_set_error_message(
     }
 }
 
+static int aeron_client_conductor_on_cmd_handler(void *clientd, void *item);
+
 static void aeron_client_conductor_on_resource_registration_error(
     aeron_client_registering_resource_t *resource,
     int32_t error_code,
@@ -282,6 +284,25 @@ static int32_t aeron_client_conductor_add_registering_resource(
     return 0;
 }
 
+static int32_t aeron_client_conductor_add_client_handler_cmd(
+    aeron_client_conductor_t *conductor, aeron_client_handler_cmd_t *handler)
+{
+    int result = 0;
+    AERON_ARRAY_ENSURE_CAPACITY(
+        result, conductor->registering_handlers, aeron_client_handler_cmd_entry_t)
+    if (result < 0)
+    {
+        AERON_APPEND_ERR("%s", "failed to add entry to registering_handlers array");
+        return -1;
+    }
+
+    size_t index = conductor->registering_handlers.length;
+    conductor->registering_handlers.array[index].handler = handler;
+    conductor->registering_handlers.length++;
+
+    return 0;
+}
+
 static int aeron_client_conductor_release_log_buffer(aeron_client_conductor_t *conductor, aeron_log_buffer_t *log_buffer)
 {
     if (--log_buffer->refcnt <= 0)
@@ -332,6 +353,14 @@ static void aeron_client_conductor_async_resource_free(aeron_client_registering_
     }
 }
 
+static void aeron_client_conductor_client_handler_cmd_free(aeron_client_handler_cmd_t *async)
+{
+    if (NULL != async)
+    {
+        aeron_free(async);
+    }
+}
+
 static void aeron_client_conductor_drain_pending_cmd_on_close(
     int32_t type, const void *ptr, size_t length, void *clientd)
 {
@@ -351,6 +380,10 @@ static void aeron_client_conductor_drain_pending_cmd_on_close(
         if (conductor == cmd->item) // async `add` commands
         {
             aeron_client_conductor_async_resource_free((aeron_client_registering_resource_t *)cmd);
+        }
+        else if (aeron_client_conductor_on_cmd_handler == cmd->func)
+        {
+            aeron_client_conductor_client_handler_cmd_free((aeron_client_handler_cmd_t *)cmd);
         }
     }
 }
@@ -1510,6 +1543,33 @@ static int aeron_client_conductor_check_registering_resources(aeron_client_condu
     return work_count;
 }
 
+static int aeron_client_conductor_check_client_handler_cmds(aeron_client_conductor_t *conductor, int64_t now_ns)
+{
+    int work_count = 0;
+    for (size_t size = conductor->registering_handlers.length, last_index = size - 1, i = size, index = i - 1; i > 0; i--, index--)
+    {
+        aeron_client_handler_cmd_t *handler = conductor->registering_handlers.array[index].handler;
+        int32_t status;
+        AERON_GET_ACQUIRE(status, handler->status);
+
+        if (AERON_CLIENT_HANDLER_STATUS_POLL_COMPLETED == status)
+        {
+            aeron_array_fast_unordered_remove(
+                (uint8_t*)conductor->registering_handlers.array,
+                sizeof(aeron_client_handler_cmd_entry_t),
+                index,
+                last_index);
+            conductor->registering_handlers.length--;
+            last_index--;
+
+            aeron_client_conductor_client_handler_cmd_free(handler);
+            work_count++;
+        }
+    }
+
+    return work_count;
+}
+
 typedef void* (*resource_lookup_func_t)(aeron_int64_to_ptr_hash_map_t *, int64_t);
 
 static int aeron_client_conductor_close_publication(
@@ -1801,6 +1861,13 @@ static int aeron_client_conductor_on_check_timeouts(aeron_client_conductor_t *co
         work_count += result;
 
         if ((result = aeron_client_conductor_check_resources_pending_close_action(conductor)) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return -1;
+        }
+        work_count += result;
+
+        if ((result = aeron_client_conductor_check_client_handler_cmds(conductor, now_ns)) < 0)
         {
             AERON_APPEND_ERR("%s", "");
             return -1;
@@ -2435,126 +2502,141 @@ static int aeron_client_conductor_on_cmd_handler(void *clientd, void *item)
     aeron_client_handler_cmd_t *cmd = (aeron_client_handler_cmd_t *)item;
     int result = 0;
 
-    switch (cmd->type)
+    if (aeron_cas_int32(&cmd->status, AERON_CLIENT_HANDLER_STATUS_AWAITING, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING))
     {
-        case AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER:
+        if (aeron_client_conductor_add_client_handler_cmd(conductor, cmd) < 0)
         {
-            aeron_on_available_counter_pair_t *pair;
-
-            AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, available_counter_handlers, aeron_on_available_counter_pair_t);
-            if (NULL != pair)
-            {
-                pair->handler = cmd->handler.on_available_counter;
-                pair->clientd = cmd->clientd;
-            }
-            else
-            {
-                result = -1;
-            }
-            break;
+            AERON_APPEND_ERR("%s", "");
+            AERON_SET_RELEASE(cmd->status, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED);
+            return -1;
         }
 
-        case AERON_CLIENT_HANDLER_REMOVE_AVAILABLE_COUNTER:
+        switch (cmd->type)
         {
-            for (size_t i = 0, size = conductor->available_counter_handlers.length, last_index = size - 1;
-                i < size;
-                i++)
+            case AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER:
             {
-                aeron_on_available_counter_pair_t *pair = &conductor->available_counter_handlers.array[i];
+                aeron_on_available_counter_pair_t *pair;
 
-                if (cmd->handler.on_available_counter == pair->handler && cmd->clientd == pair->clientd)
+                AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, available_counter_handlers, aeron_on_available_counter_pair_t);
+                if (NULL != pair)
                 {
-                    aeron_array_fast_unordered_remove(
-                        (uint8_t *)conductor->available_counter_handlers.array,
-                        sizeof(aeron_on_available_counter_pair_t),
-                        i,
-                        last_index);
-                    conductor->available_counter_handlers.length--;
-                    break;
+                    pair->handler = cmd->handler.on_available_counter;
+                    pair->clientd = cmd->clientd;
                 }
-            }
-            break;
-        }
-
-        case AERON_CLIENT_HANDLER_ADD_UNAVAILABLE_COUNTER:
-        {
-            aeron_on_unavailable_counter_pair_t *pair;
-
-            AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, unavailable_counter_handlers, aeron_on_unavailable_counter_pair_t);
-            if (NULL != pair)
-            {
-                pair->handler = cmd->handler.on_unavailable_counter;
-                pair->clientd = cmd->clientd;
-            }
-            else
-            {
-                result = -1;
-            }
-            break;
-        }
-
-        case AERON_CLIENT_HANDLER_REMOVE_UNAVAILABLE_COUNTER:
-        {
-            for (size_t i = 0, size = conductor->unavailable_counter_handlers.length, last_index = size - 1;
-                i < size;
-                i++)
-            {
-                aeron_on_unavailable_counter_pair_t *pair = &conductor->unavailable_counter_handlers.array[i];
-
-                if (cmd->handler.on_unavailable_counter == pair->handler && cmd->clientd == pair->clientd)
+                else
                 {
-                    aeron_array_fast_unordered_remove(
-                        (uint8_t *)conductor->unavailable_counter_handlers.array,
-                        sizeof(aeron_on_unavailable_counter_pair_t),
-                        i,
-                        last_index);
-                    conductor->unavailable_counter_handlers.length--;
-                    break;
+                    result = -1;
                 }
+                break;
             }
-            break;
-        }
 
-        case AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER:
-        {
-            aeron_on_close_client_pair_t *pair;
-
-            AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, close_handlers, aeron_on_close_client_pair_t);
-            if (NULL != pair)
+            case AERON_CLIENT_HANDLER_REMOVE_AVAILABLE_COUNTER:
             {
-                pair->handler = cmd->handler.on_close_handler;
-                pair->clientd = cmd->clientd;
-            }
-            else
-            {
-                result = -1;
-            }
-            break;
-        }
-
-        case AERON_CLIENT_HANDLER_REMOVE_CLOSE_HANDLER:
-        {
-            for (size_t i = 0, size = conductor->close_handlers.length, last_index = size - 1; i < size; i++)
-            {
-                aeron_on_close_client_pair_t *pair = &conductor->close_handlers.array[i];
-
-                if (cmd->handler.on_close_handler == pair->handler && cmd->clientd == pair->clientd)
+                for (size_t i = 0, size = conductor->available_counter_handlers.length, last_index = size - 1;
+                    i < size;
+                    i++)
                 {
-                    aeron_array_fast_unordered_remove(
-                        (uint8_t *)conductor->close_handlers.array,
-                        sizeof(aeron_on_close_client_pair_t),
-                        i,
-                        last_index);
-                    conductor->close_handlers.length--;
-                    break;
+                    aeron_on_available_counter_pair_t *pair = &conductor->available_counter_handlers.array[i];
+
+                    if (cmd->handler.on_available_counter == pair->handler && cmd->clientd == pair->clientd)
+                    {
+                        aeron_array_fast_unordered_remove(
+                            (uint8_t *)conductor->available_counter_handlers.array,
+                            sizeof(aeron_on_available_counter_pair_t),
+                            i,
+                            last_index);
+                        conductor->available_counter_handlers.length--;
+                        break;
+                    }
                 }
+                break;
             }
-            break;
+
+            case AERON_CLIENT_HANDLER_ADD_UNAVAILABLE_COUNTER:
+            {
+                aeron_on_unavailable_counter_pair_t *pair;
+
+                AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, unavailable_counter_handlers, aeron_on_unavailable_counter_pair_t);
+                if (NULL != pair)
+                {
+                    pair->handler = cmd->handler.on_unavailable_counter;
+                    pair->clientd = cmd->clientd;
+                }
+                else
+                {
+                    result = -1;
+                }
+                break;
+            }
+
+            case AERON_CLIENT_HANDLER_REMOVE_UNAVAILABLE_COUNTER:
+            {
+                for (size_t i = 0, size = conductor->unavailable_counter_handlers.length, last_index = size - 1;
+                    i < size;
+                    i++)
+                {
+                    aeron_on_unavailable_counter_pair_t *pair = &conductor->unavailable_counter_handlers.array[i];
+
+                    if (cmd->handler.on_unavailable_counter == pair->handler && cmd->clientd == pair->clientd)
+                    {
+                        aeron_array_fast_unordered_remove(
+                            (uint8_t *)conductor->unavailable_counter_handlers.array,
+                            sizeof(aeron_on_unavailable_counter_pair_t),
+                            i,
+                            last_index);
+                        conductor->unavailable_counter_handlers.length--;
+                        break;
+                    }
+                }
+                break;
+            }
+
+            case AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER:
+            {
+                aeron_on_close_client_pair_t *pair;
+
+                AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(pair, conductor, close_handlers, aeron_on_close_client_pair_t);
+                if (NULL != pair)
+                {
+                    pair->handler = cmd->handler.on_close_handler;
+                    pair->clientd = cmd->clientd;
+                }
+                else
+                {
+                    result = -1;
+                }
+                break;
+            }
+
+            case AERON_CLIENT_HANDLER_REMOVE_CLOSE_HANDLER:
+            {
+                for (size_t i = 0, size = conductor->close_handlers.length, last_index = size - 1; i < size; i++)
+                {
+                    aeron_on_close_client_pair_t *pair = &conductor->close_handlers.array[i];
+
+                    if (cmd->handler.on_close_handler == pair->handler && cmd->clientd == pair->clientd)
+                    {
+                        aeron_array_fast_unordered_remove(
+                            (uint8_t *)conductor->close_handlers.array,
+                            sizeof(aeron_on_close_client_pair_t),
+                            i,
+                            last_index);
+                        conductor->close_handlers.length--;
+                        break;
+                    }
+                }
+                break;
+            }
         }
+
+        AERON_SET_RELEASE(cmd->status, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED);
+        return result;
     }
-
-    AERON_SET_RELEASE(cmd->processed, true);
-    return result;
+    else
+    {
+        aeron_client_conductor_client_handler_cmd_free(cmd);
+        return 0;
+    }
 }
 
 int aeron_client_conductor_init(aeron_client_conductor_t *conductor, aeron_context_t *context)
@@ -2682,6 +2764,10 @@ int aeron_client_conductor_init(aeron_client_conductor_t *conductor, aeron_conte
     conductor->lingering_resources.capacity = 0;
     conductor->lingering_resources.length = 0;
 
+    conductor->registering_handlers.array = NULL;
+    conductor->registering_handlers.capacity = 0;
+    conductor->registering_handlers.length = 0;
+
     conductor->heartbeat_timestamp.addr = NULL;
     conductor->heartbeat_timestamp.counter_id = AERON_NULL_COUNTER_ID;
 
@@ -2786,6 +2872,11 @@ void aeron_client_conductor_on_close(aeron_client_conductor_t *conductor)
         aeron_client_conductor_async_resource_free(conductor->registering_resources.array[i].resource);
     }
 
+    for (size_t i = 0, size = conductor->registering_handlers.length; i <  size; i++)
+    {
+        aeron_client_conductor_client_handler_cmd_free(conductor->registering_handlers.array[i].handler);
+    }
+
     /* Free any remove_resource cmds still in the command queue. Every queued remove cmd is
      * an inline message. The drain runs after resource teardown so on_complete fires after the resource is gone,
      * matching the ordering in aeron_client_conductor_on_cmd_remove_resource. */
@@ -2815,6 +2906,7 @@ void aeron_client_conductor_on_close(aeron_client_conductor_t *conductor)
     aeron_array_to_ptr_hash_map_delete(&conductor->image_by_key_map);
     aeron_free(conductor->registering_resources.array);
     aeron_free(conductor->lingering_resources.array);
+    aeron_free(conductor->registering_handlers.array);
     aeron_free(conductor->available_counter_handlers.array);
     aeron_free(conductor->unavailable_counter_handlers.array);
     aeron_free(conductor->close_handlers.array);
@@ -3610,46 +3702,100 @@ error:
     return -1;
 }
 
-int aeron_client_conductor_async_handler(aeron_client_conductor_t *conductor, aeron_client_handler_cmd_t *cmd)
+int aeron_client_conductor_async_handler(
+    aeron_client_conductor_t *conductor,
+    aeron_client_handler_cmd_type_t type,
+    aeron_client_handler_t *handler,
+    void *clientd)
 {
+    aeron_client_handler_cmd_t *cmd = NULL;
+
     AERON_CLIENT_CONDUCTOR_ENSURE_ACTIVE(conductor);
+
+    if (aeron_alloc((void **)&cmd, sizeof(aeron_client_handler_cmd_t)) < 0)
+    {
+        AERON_APPEND_ERR("%s", "");
+        return -1;
+    }
 
     cmd->command_base.func = aeron_client_conductor_on_cmd_handler;
     cmd->command_base.item = NULL;
-    cmd->processed = false;
+    switch (type)
+    {
+        case AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER:
+        case AERON_CLIENT_HANDLER_REMOVE_AVAILABLE_COUNTER:
+            cmd->handler.on_available_counter = handler->on_available_counter;
+            break;
+        case AERON_CLIENT_HANDLER_ADD_UNAVAILABLE_COUNTER:
+        case AERON_CLIENT_HANDLER_REMOVE_UNAVAILABLE_COUNTER:
+            cmd->handler.on_unavailable_counter = handler->on_unavailable_counter;
+            break;
+        case AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER:
+        case AERON_CLIENT_HANDLER_REMOVE_CLOSE_HANDLER:
+            cmd->handler.on_close_handler = handler->on_close_handler;
+            break;
+    }
+    cmd->clientd = clientd;
+    cmd->type = type;
+    cmd->status = AERON_CLIENT_HANDLER_STATUS_AWAITING;
 
     if (conductor->invoker_mode)
     {
-        return aeron_client_conductor_on_cmd_handler(conductor, cmd);
-    }
-
-    int64_t deadline_ns = (int64_t)(aeron_nano_clock() + conductor->driver_timeout_ns);
-    while (aeron_client_conductor_command_rb_offer(conductor->command_rb, cmd) < 0)
-    {
-        if (aeron_nano_clock() >= deadline_ns)
+        if (aeron_client_conductor_on_cmd_handler(conductor, cmd) < 0)
         {
-            AERON_SET_ERR(ETIMEDOUT, "%s", "time out waiting for client conductor thread to process message");
-            return -1;
+            AERON_APPEND_ERR("%s", "");
+            goto error;
+        }
+    }
+    else
+    {
+        int64_t deadline_ns = (int64_t)(aeron_nano_clock() + conductor->driver_timeout_ns);
+        while (aeron_client_conductor_command_rb_offer(conductor->command_rb, cmd) < 0)
+        {
+            if (aeron_nano_clock() >= deadline_ns)
+            {
+                AERON_SET_ERR(ETIMEDOUT, "%s", "time out waiting for client conductor thread to process message");
+                goto error;
+            }
+
+            sched_yield();
         }
 
-        sched_yield();
-    }
-
-    bool processed;
-    AERON_GET_ACQUIRE(processed, cmd->processed);
-    while (!processed)
-    {
-        if (aeron_nano_clock() >= deadline_ns)
+        int32_t status;
+        AERON_GET_ACQUIRE(status, cmd->status);
+        while (AERON_CLIENT_HANDLER_STATUS_AWAITING == status)
         {
-            AERON_SET_ERR(ETIMEDOUT, "%s", "time out waiting for client conductor thread to process message");
-            return -1;
+            if (aeron_nano_clock() >= deadline_ns)
+            {
+                if (aeron_cas_int32(&cmd->status, AERON_CLIENT_HANDLER_STATUS_AWAITING, AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT))
+                {
+                    AERON_SET_ERR(ETIMEDOUT, "%s", "time out waiting for client conductor thread to process message");
+                    goto timeout;
+                }
+
+                break;
+            }
+
+            sched_yield();
+            AERON_GET_ACQUIRE(status, cmd->status);
         }
 
-        sched_yield();
-        AERON_GET_ACQUIRE(processed, cmd->processed);
+        AERON_GET_ACQUIRE(status, cmd->status);
+        while (AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING == status)
+        {
+            sched_yield();
+            AERON_GET_ACQUIRE(status, cmd->status);
+        }
     }
 
+    AERON_SET_RELEASE(cmd->status, AERON_CLIENT_HANDLER_STATUS_POLL_COMPLETED);
     return 0;
+
+error:
+    aeron_client_conductor_client_handler_cmd_free(cmd);
+    return -1;
+timeout:
+    return -1;
 }
 
 int aeron_publication_error_values_copy(aeron_publication_error_values_t **dst, aeron_publication_error_values_t *src)

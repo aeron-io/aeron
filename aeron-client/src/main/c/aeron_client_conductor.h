@@ -137,6 +137,12 @@ typedef struct aeron_client_managed_resource_stct
 }
 aeron_client_managed_resource_t;
 
+#define AERON_CLIENT_HANDLER_STATUS_AWAITING (0)
+#define AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT (1)        // race between client & conductor driven by client
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING (2)  // race between client & conductor driven by conductor
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED (3)   // driven by conductor
+#define AERON_CLIENT_HANDLER_STATUS_POLL_COMPLETED (4)        // driven by client
+
 typedef enum aeron_client_handler_cmd_type_en
 {
     AERON_CLIENT_HANDLER_ADD_AVAILABLE_COUNTER,
@@ -148,21 +154,29 @@ typedef enum aeron_client_handler_cmd_type_en
 }
 aeron_client_handler_cmd_type_t;
 
+typedef union aeron_client_handler_un
+{
+    aeron_on_available_counter_t on_available_counter;
+    aeron_on_unavailable_counter_t on_unavailable_counter;
+    aeron_on_close_client_t on_close_handler;
+}
+aeron_client_handler_t;
+
 typedef struct aeron_client_handler_cmd_stct
 {
     aeron_client_command_base_t command_base;
-    union aeron_client_handler_un
-    {
-        aeron_on_available_counter_t on_available_counter;
-        aeron_on_unavailable_counter_t on_unavailable_counter;
-        aeron_on_close_client_t on_close_handler;
-    }
-    handler;
+    aeron_client_handler_t handler;
     void *clientd;
     aeron_client_handler_cmd_type_t type;
-    volatile bool processed;
+    volatile int32_t status;
 }
 aeron_client_handler_cmd_t;
+
+typedef struct aeron_client_handler_cmd_entry_stct
+{
+    aeron_client_handler_cmd_t *handler;
+}
+aeron_client_handler_cmd_entry_t;
 
 typedef struct aeron_client_conductor_stct
 {
@@ -213,6 +227,14 @@ typedef struct aeron_client_conductor_stct
         aeron_client_registering_resource_entry_t *array;
     }
     registering_resources;
+
+    struct registering_handlers_stct
+    {
+        size_t length;
+        size_t capacity;
+        aeron_client_handler_cmd_entry_t *array;
+    }
+    registering_handlers;
 
     struct heartbeat_timestamp_stct
     {
@@ -388,7 +410,11 @@ int aeron_client_conductor_async_get_next_available_session_id(
     aeron_client_conductor_t *conductor,
     int32_t stream_id);
 
-int aeron_client_conductor_async_handler(aeron_client_conductor_t *conductor, aeron_client_handler_cmd_t *cmd);
+int aeron_client_conductor_async_handler(
+    aeron_client_conductor_t *conductor,
+    aeron_client_handler_cmd_type_t type,
+    aeron_client_handler_t *handler,
+    void *clientd);
 
 int aeron_client_conductor_on_client_timeout(aeron_client_conductor_t *conductor, aeron_client_timeout_t *response);
 
