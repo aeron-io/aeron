@@ -349,6 +349,64 @@ TEST_F(NetworkPublicationTest, shouldSendHeartbeatWhileSendingPeriodicSetups)
     ASSERT_EQ(3, test_bindings_state->heartbeat_count);
 }
 
+static int datagrams_to_accept = 0;
+
+static int accept_some_datagrams(
+    aeron_udp_channel_data_paths_t *data_paths,
+    aeron_udp_channel_transport_t *transport,
+    struct sockaddr_storage *address,
+    struct iovec *iov,
+    size_t iov_length,
+    int64_t *bytes_sent)
+{
+    int sent = 0;
+    for (size_t i = 0; i < iov_length && sent < datagrams_to_accept; i++)
+    {
+        *bytes_sent += (int64_t)iov[i].iov_len;
+        sent++;
+    }
+
+    return sent;
+}
+
+TEST_F(NetworkPublicationTest, shouldMoveSenderPositionPastTheDatagramsOfABatchThatWereSent)
+{
+    aeron_network_publication_t *publication = createPublication("aeron:udp?endpoint=localhost:23245");
+    ASSERT_NE(nullptr, publication) << aeron_errmsg();
+
+    const int32_t frame_length = 1408; // one MTU, so every datagram of the batch carries one frame
+    const int32_t frame_count = 4;
+    uint8_t *term_buffer = publication->mapped_raw_log->term_buffers[0].addr;
+    for (int32_t i = 0; i < frame_count; i++)
+    {
+        auto *header = (aeron_data_header_t *)(term_buffer + (i * frame_length));
+        header->frame_header.type = AERON_HDR_TYPE_DATA;
+        AERON_SET_RELEASE(header->frame_header.frame_length, frame_length);
+    }
+    aeron_counter_set_release(publication->snd_lmt_position.value_addr, frame_count * frame_length);
+    publication->max_messages_per_send = (size_t)frame_count;
+    publication->endpoint->data_paths->send_func = accept_some_datagrams;
+    volatile int64_t *short_sends = publication->endpoint->transport.short_sends_counter;
+    const int64_t short_sends_before = aeron_counter_get_plain(short_sends);
+
+    datagrams_to_accept = 2;
+    aeron_network_publication_send(publication, 1);
+
+    ASSERT_EQ(2 * frame_length, aeron_counter_get_plain(publication->snd_pos_position.value_addr));
+    ASSERT_EQ(short_sends_before + 1, aeron_counter_get_plain(short_sends));
+
+    datagrams_to_accept = 0;
+    aeron_network_publication_send(publication, 2);
+
+    ASSERT_EQ(2 * frame_length, aeron_counter_get_plain(publication->snd_pos_position.value_addr));
+
+    datagrams_to_accept = frame_count;
+    aeron_network_publication_send(publication, 3);
+
+    ASSERT_EQ(frame_count * frame_length, aeron_counter_get_plain(publication->snd_pos_position.value_addr));
+    ASSERT_EQ(short_sends_before + 2, aeron_counter_get_plain(short_sends));
+}
+
 TEST_F(NetworkPublicationTest, shouldCleanDirtyTermBuffersOneTermBehindTheMinConsumerPosition)
 {
     const int32_t term_length = 64 * 1024;
