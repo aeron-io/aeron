@@ -215,7 +215,8 @@ protected:
         }
 
         aeron_flow_control_strategy_t *flow_control;
-        aeron_unicast_flow_control_strategy_supplier(&flow_control, m_context, nullptr, nullptr, 0, 0, 0, 0, 0);
+        aeron_unicast_flow_control_strategy_supplier(
+            &flow_control, m_context, nullptr, endpoint->conductor_fields.udp_channel, 0, 0, 0, 0, 0);
 
         log_buffer_info_t *log_buffer_info;
         if (aeron_alloc((void **)&log_buffer_info, sizeof(log_buffer_info_t)) < 0)

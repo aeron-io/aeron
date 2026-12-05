@@ -20,6 +20,7 @@
 extern "C"
 {
 #include "util/aeron_properties_util.h"
+#include "util/aeron_error.h"
 #include "protocol/aeron_udp_protocol.h"
 #include "aeron_flow_control.h"
 #include "media/aeron_udp_channel.h"
@@ -255,7 +256,7 @@ TEST_F(FlowControlTest, unicastStrategyShouldUseDefaultWindowMultipleWhenNotSet)
     size_t window_length = aeron_driver_context_get_rcv_initial_window_length(nullptr);
     uint64_t expected_retransmit_length = window_length * expected_rrwm;
 
-    initialise_channel("aeron:udp?endpoint=localhost");
+    initialise_channel("aeron:udp?endpoint=localhost:24326");
 
     ASSERT_EQ(0, aeron_unicast_flow_control_strategy_supplier(
         &m_strategy, context, &m_counters_manager, m_channel,
@@ -273,7 +274,7 @@ TEST_F(FlowControlTest, unicastStrategyShouldUseWindowMultipleFromContext)
     size_t window_length = aeron_driver_context_get_rcv_initial_window_length(nullptr);
     uint64_t expected_retransmit_length = window_length * expected_rrwm;
 
-    initialise_channel("aeron:udp?endpoint=localhost");
+    initialise_channel("aeron:udp?endpoint=localhost:24326");
     context->unicast_flow_control_rrwm = expected_rrwm; // <-- expect context value
 
     ASSERT_EQ(0, aeron_unicast_flow_control_strategy_supplier(
@@ -284,6 +285,36 @@ TEST_F(FlowControlTest, unicastStrategyShouldUseWindowMultipleFromContext)
 
     size_t rrwm = m_strategy->max_retransmission_length(m_strategy->state, 0, 3000000, 1024 * 1024 * 3, 1408);
     ASSERT_EQ(expected_retransmit_length, rrwm);
+}
+
+TEST_F(FlowControlTest, shouldRejectFlowControlParamOnUnicastChannel)
+{
+    initialise_channel("aeron:udp?endpoint=localhost:24326|fc=min");
+    ASSERT_EQ(-1, aeron_default_multicast_flow_control_strategy_supplier(
+        &m_strategy, context, &m_counters_manager, m_channel,
+        1001, 1001, 1001, 0, 64 * 1024));
+    EXPECT_NE(
+        std::string::npos,
+        std::string(aeron_errmsg()).find("unsupported unicast flow control strategy: fc=min")) << aeron_errmsg();
+    ASSERT_EQ(nullptr, m_strategy);
+
+    initialise_channel("aeron:udp?endpoint=localhost:24326|fc=max,rrwm:2");
+    ASSERT_EQ(-1, aeron_default_multicast_flow_control_strategy_supplier(
+        &m_strategy, context, &m_counters_manager, m_channel,
+        1001, 1001, 1001, 0, 64 * 1024));
+    EXPECT_NE(
+        std::string::npos,
+        std::string(aeron_errmsg()).find("unsupported unicast flow control strategy: fc=max,rrwm:2")) << aeron_errmsg();
+    ASSERT_EQ(nullptr, m_strategy);
+}
+
+TEST_F(FlowControlTest, shouldAcceptFlowControlParamOnMultiDestinationChannel)
+{
+    initialise_channel("aeron:udp?control=localhost:24326|control-mode=dynamic|fc=min");
+    ASSERT_EQ(0, aeron_default_multicast_flow_control_strategy_supplier(
+        &m_strategy, context, &m_counters_manager, m_channel,
+        1001, 1001, 1001, 0, 64 * 1024));
+    ASSERT_NE(nullptr, m_strategy);
 }
 
 TEST_F(MinFlowControlTest, minStrategyShouldUseDefaultWindowMultipleWhenNotSet)
