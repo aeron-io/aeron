@@ -682,3 +682,17 @@ TEST_F(DriverConductorSpyTest, shouldNotAddSingleSpyThenNetworkPublicationWithDi
         .Times(0);
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
+
+TEST_F(DriverConductorSpyTest, shouldNotAddSpySubscriptionWithIncompletePositionParams)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id = nextCorrelationId();
+
+    ASSERT_EQ(addSpySubscription(
+        client_id, sub_id, "aeron:udp?endpoint=localhost:10161|term-offset=0", STREAM_ID_1, -1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_spy_subscriptions(&m_conductor.m_conductor), 0u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(sub_id));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
