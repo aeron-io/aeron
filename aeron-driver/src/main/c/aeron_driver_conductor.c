@@ -304,11 +304,12 @@ static bool aeron_driver_conductor_has_clashing_subscription(
             return true;
         }
 
+        bool matches_tag = AERON_URI_INVALID_TAG == channel->tag_id ||
+            endpoint->conductor_fields.udp_channel->tag_id == channel->tag_id;
+
         for (size_t i = 0, length = conductor->network_subscriptions.length; i < length; i++)
         {
             aeron_subscription_link_t *link = &conductor->network_subscriptions.array[i];
-            bool matches_tag = AERON_URI_INVALID_TAG != channel->tag_id ||
-                link->endpoint->conductor_fields.udp_channel->tag_id == channel->tag_id;
 
             if (matches_tag && aeron_driver_conductor_network_subscription_link_matches(
                 link,
