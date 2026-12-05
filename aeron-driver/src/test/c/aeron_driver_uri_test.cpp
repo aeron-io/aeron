@@ -412,6 +412,88 @@ TEST_F(DriverUriTest, shouldParseSubscriptionSessionId)
     EXPECT_EQ(params.session_id, 1001);
 }
 
+TEST_F(DriverUriTest, shouldParseSubscriptionWithCompletePositionParams)
+{
+    const char *uris[] =
+    {
+        "aeron:ipc?init-term-id=1|term-id=3|term-offset=64",
+        "aeron:udp?endpoint=224.10.9.8|init-term-id=-5|term-id=-5|term-offset=0",
+    };
+
+    for (const char *uri : uris)
+    {
+        aeron_driver_uri_subscription_params_t params;
+
+        EXPECT_EQ(AERON_URI_PARSE(uri, &m_uri), 0) << uri;
+        EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), 0) << uri << aeron_errmsg();
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectSubscriptionPositionParamsThatAreNotACompleteSet)
+{
+    const char *uris[] =
+    {
+        "aeron:ipc?init-term-id=1",
+        "aeron:ipc?term-id=2",
+        "aeron:ipc?term-offset=0",
+        "aeron:ipc?init-term-id=1|term-id=2",
+        "aeron:udp?endpoint=224.10.9.8|init-term-id=1|term-offset=0",
+        "aeron:udp?endpoint=224.10.9.8|term-id=2|term-offset=0",
+    };
+
+    for (const char *uri : uris)
+    {
+        aeron_driver_uri_subscription_params_t params;
+
+        EXPECT_EQ(AERON_URI_PARSE(uri, &m_uri), 0) << uri;
+        EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1) << uri;
+        EXPECT_THAT(
+            std::string(aeron_errmsg()),
+            ::testing::HasSubstr("params must be used as a complete set: init-term-id term-id term-offset")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectSubscriptionTermOffsetOutOfRange)
+{
+    const char *values[] = { "-32", "1073741856" };
+
+    for (const char *value : values)
+    {
+        aeron_driver_uri_subscription_params_t params;
+        std::string uri = std::string("aeron:ipc?init-term-id=1|term-id=1|term-offset=") + value;
+
+        EXPECT_EQ(AERON_URI_PARSE(uri.c_str(), &m_uri), 0) << uri;
+        EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1) << uri;
+        EXPECT_THAT(
+            std::string(aeron_errmsg()),
+            ::testing::HasSubstr(std::string("term-offset=") + value + " out of range")) << uri;
+        aeron_uri_close(&m_uri);
+    }
+}
+
+TEST_F(DriverUriTest, shouldRejectSubscriptionTermOffsetThatIsNotFrameAligned)
+{
+    aeron_driver_uri_subscription_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8|init-term-id=1|term-id=1|term-offset=33", &m_uri), 0);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()), ::testing::HasSubstr("term-offset=33 must be a multiple of FRAME_ALIGNMENT"));
+}
+
+TEST_F(DriverUriTest, shouldRejectSubscriptionTermIdBeforeInitialTermId)
+{
+    aeron_driver_uri_subscription_params_t params;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:ipc?init-term-id=10|term-id=5|term-offset=0", &m_uri), 0);
+    EXPECT_EQ(aeron_driver_uri_subscription_params(&m_uri, &params, &m_conductor), -1);
+    EXPECT_THAT(
+        std::string(aeron_errmsg()),
+        ::testing::HasSubstr("difference greater than 2^31 - 1: init-term-id=10 when term-id=5"));
+}
+
 TEST_F(DriverUriTest, shouldGetMediaReceiveTimestampOffset)
 {
     aeron_driver_uri_subscription_params_t params = {};
