@@ -16,7 +16,13 @@
 
 package io.aeron.test;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
+import java.util.function.Function;
 
 /**
  * Utility operations for handling system properties.
@@ -121,6 +127,101 @@ public final class TestPropertiesUtil
             {
                 System.setProperty(key, value);
             }
+        }
+    }
+
+    /**
+     * Assert that contexts created from a {@link Properties} instance take none of their configuration from the system
+     * properties. Every configuration property which the given classes declare as a public {@code *_PROP_NAME}
+     * constant is set in the system properties to a value which would change a context that read it, first a number
+     * and then {@code "true"}. Each context created from empty properties must then be the same, field by field, as one
+     * created before the system properties were set.
+     *
+     * @param configurationClasses which declare the configuration properties as public {@code *_PROP_NAME} constants.
+     * @param contextFactories     which create a context from the supplied properties, e.g. {@code Context::new}.
+     */
+    @SafeVarargs
+    public static void assertConfigurationNotReadFromSystemProperties(
+        final List<Class<?>> configurationClasses, final Function<Properties, ?>... contextFactories)
+    {
+        for (final Function<Properties, ?> contextFactory : contextFactories)
+        {
+            final Object expected = contextFactory.apply(new Properties());
+            for (final String systemValue : List.of("1234567", "true"))
+            {
+                final Properties backup = new Properties();
+                backupAndOverrideSystemProperties(
+                    backup, everyConfigurationProperty(configurationClasses, systemValue));
+                try
+                {
+                    assertSameConfiguration(expected, contextFactory.apply(new Properties()), systemValue);
+                }
+                finally
+                {
+                    restoreSystemProperties(backup);
+                }
+            }
+        }
+    }
+
+    private static Properties everyConfigurationProperty(
+        final List<Class<?>> configurationClasses, final String value)
+    {
+        final Properties properties = new Properties();
+        for (final Class<?> configurationClass : configurationClasses)
+        {
+            for (final Field field : configurationClass.getFields())
+            {
+                if (Modifier.isStatic(field.getModifiers()) &&
+                    String.class == field.getType() &&
+                    field.getName().endsWith("_PROP_NAME"))
+                {
+                    properties.setProperty((String)fieldValue(field, null), value);
+                }
+            }
+        }
+
+        return properties;
+    }
+
+    private static void assertSameConfiguration(final Object expected, final Object actual, final String systemValue)
+    {
+        for (Class<?> type = expected.getClass(); Object.class != type; type = type.getSuperclass())
+        {
+            for (final Field field : type.getDeclaredFields())
+            {
+                final Class<?> fieldType = field.getType();
+                if (!Modifier.isStatic(field.getModifiers()) &&
+                    (fieldType.isPrimitive() || fieldType.isEnum() || fieldType == String.class ||
+                    Number.class.isAssignableFrom(fieldType) || fieldType == Boolean.class ||
+                    fieldType == byte[].class))
+                {
+                    field.setAccessible(true);
+                    final Object expectedValue = fieldValue(field, expected);
+                    final Object actualValue = fieldValue(field, actual);
+                    final boolean equal = expectedValue instanceof byte[] ?
+                        Arrays.equals((byte[])expectedValue, (byte[])actualValue) :
+                        Objects.equals(expectedValue, actualValue);
+                    if (!equal)
+                    {
+                        throw new AssertionError(
+                            type.getName() + "." + field.getName() + " read the system properties set to " +
+                            systemValue + ": expected=" + expectedValue + " actual=" + actualValue);
+                    }
+                }
+            }
+        }
+    }
+
+    private static Object fieldValue(final Field field, final Object target)
+    {
+        try
+        {
+            return field.get(target);
+        }
+        catch (final IllegalAccessException ex)
+        {
+            throw new IllegalStateException(ex);
         }
     }
 }
