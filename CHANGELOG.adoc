@@ -6,6 +6,7 @@
 
 === Changelog
 
+* **[Client/C]** Allocate aeron_client_handler_cmd_t on the heap rather than the stack.
 * **[Client/C]** Parse channel URI numbers as decimal and reject an invalid multicast ttl, as the Java driver does.
 (https://github.com/aeron-io/aeron/pull/2277[#2277])
 * **[Driver/C]** Check publication entity tags and session-id tag values as the Java driver does.
