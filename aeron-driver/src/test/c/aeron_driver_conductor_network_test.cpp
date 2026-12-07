@@ -939,6 +939,91 @@ TEST_F(DriverConductorNetworkTest, shouldFailToAddSubscriptionWithDifferentRelia
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldFailToAddUntaggedSubscriptionWithDifferentReliabilityToTaggedEndpoint)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id_1 = nextCorrelationId();
+    int64_t sub_id_2 = nextCorrelationId();
+    int64_t sub_id_3 = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_1, CHANNEL_4 "|tags=1001", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_2, CHANNEL_4 "|reliable=false", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    ASSERT_EQ(addSubscription(client_id, sub_id_3, CHANNEL_4, STREAM_ID_1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_receive_channel_endpoints(&m_conductor.m_conductor), 1u);
+    EXPECT_EQ(aeron_driver_conductor_num_network_subscriptions(&m_conductor.m_conductor), 2u);
+
+    {
+        testing::InSequence sequence;
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(sub_id_2));
+        EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_SUBSCRIPTION_READY, _, _))
+            .With(IsSubscriptionReady(sub_id_3));
+    }
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldFailToAddUntaggedSubscriptionWithDifferentRejoinToTaggedEndpoint)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id_1 = nextCorrelationId();
+    int64_t sub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_1, CHANNEL_4 "|tags=1001", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_2, CHANNEL_4 "|rejoin=false", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_network_subscriptions(&m_conductor.m_conductor), 1u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(sub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldAddUntaggedSubscriptionWithDifferentReliabilityOnOtherStreamOfTaggedEndpoint)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id_1 = nextCorrelationId();
+    int64_t sub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_1, CHANNEL_4 "|tags=1001", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_2, CHANNEL_4 "|reliable=false", STREAM_ID_2), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_receive_channel_endpoints(&m_conductor.m_conductor), 1u);
+    EXPECT_EQ(aeron_driver_conductor_num_network_subscriptions(&m_conductor.m_conductor), 2u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_SUBSCRIPTION_READY, _, _))
+        .With(IsSubscriptionReady(sub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorNetworkTest, shouldAddTaggedSubscriptionWithDifferentReliabilityToUntaggedEndpoint)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id_1 = nextCorrelationId();
+    int64_t sub_id_2 = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_1, CHANNEL_4, STREAM_ID_1), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_2, CHANNEL_4 "|tags=1001|reliable=false", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_receive_channel_endpoints(&m_conductor.m_conductor), 1u);
+    EXPECT_EQ(aeron_driver_conductor_num_network_subscriptions(&m_conductor.m_conductor), 2u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_SUBSCRIPTION_READY, _, _))
+        .With(IsSubscriptionReady(sub_id_2));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
 TEST_F(DriverConductorNetworkTest, shouldAllowDifferentReliabilityParameterWithSpecificSession)
 {
     int64_t client_id = nextCorrelationId();
