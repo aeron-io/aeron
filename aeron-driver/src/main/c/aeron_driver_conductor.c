@@ -4953,7 +4953,6 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_spy_su
 
     aeron_subscription_command_t *command = async_command->original_command;
     aeron_udp_channel_t *udp_channel = async_command->async_parse.channel;
-    async_command->async_parse.channel = NULL;
     const char *uri = (const char *)command + sizeof(aeron_subscription_command_t);
     aeron_driver_uri_subscription_params_t params;
 
@@ -4980,6 +4979,7 @@ aeron_driver_conductor_command_state_t aeron_driver_conductor_execute_add_spy_su
     aeron_driver_init_subscription_channel(command->channel_length, uri, link);
     link->endpoint = NULL;
     link->spy_channel = udp_channel;
+    async_command->async_parse.channel = NULL; // owned by the link
     link->stream_id = command->stream_id;
     link->has_session_id = params.has_session_id;
     link->session_id = params.session_id;

@@ -530,6 +530,79 @@ int aeron_diver_uri_publication_params(
     return 0;
 }
 
+static int aeron_driver_uri_subscription_validate_position_params(aeron_uri_params_t *uri_params)
+{
+    int count = 0;
+    int32_t initial_term_id = 0;
+    int32_t term_id = 0;
+    int32_t term_offset = 0;
+    int parse_result;
+
+    parse_result = aeron_uri_get_int32(uri_params, AERON_URI_INITIAL_TERM_ID_KEY, &initial_term_id);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+    count += parse_result > 0 ? 1 : 0;
+
+    parse_result = aeron_uri_get_int32(uri_params, AERON_URI_TERM_ID_KEY, &term_id);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+    count += parse_result > 0 ? 1 : 0;
+
+    parse_result = aeron_uri_get_int32(uri_params, AERON_URI_TERM_OFFSET_KEY, &term_offset);
+    if (parse_result < 0)
+    {
+        return -1;
+    }
+    count += parse_result > 0 ? 1 : 0;
+
+    if (0 == count)
+    {
+        return 0;
+    }
+
+    if (count < 3)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "params must be used as a complete set: %s %s %s",
+            AERON_URI_INITIAL_TERM_ID_KEY,
+            AERON_URI_TERM_ID_KEY,
+            AERON_URI_TERM_OFFSET_KEY);
+        return -1;
+    }
+
+    if (term_offset < 0 || term_offset > AERON_LOGBUFFER_TERM_MAX_LENGTH)
+    {
+        AERON_SET_ERR(EINVAL, "%s=%" PRId32 " out of range", AERON_URI_TERM_OFFSET_KEY, term_offset);
+        return -1;
+    }
+
+    if ((term_offset & (AERON_LOGBUFFER_FRAME_ALIGNMENT - 1)) != 0)
+    {
+        AERON_SET_ERR(
+            EINVAL, "%s=%" PRId32 " must be a multiple of FRAME_ALIGNMENT", AERON_URI_TERM_OFFSET_KEY, term_offset);
+        return -1;
+    }
+
+    if (aeron_sub_wrap_i32(term_id, initial_term_id) < 0)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "difference greater than 2^31 - 1: %s=%" PRId32 " when %s=%" PRId32,
+            AERON_URI_INITIAL_TERM_ID_KEY,
+            initial_term_id,
+            AERON_URI_TERM_ID_KEY,
+            term_id);
+        return -1;
+    }
+
+    return 0;
+}
+
 int aeron_driver_uri_subscription_params(
     aeron_uri_t *uri, aeron_driver_uri_subscription_params_t *params, aeron_driver_conductor_t *conductor)
 {
@@ -571,6 +644,11 @@ int aeron_driver_uri_subscription_params(
         aeron_uri_find_param_value(uri_params, AERON_URI_GROUP_KEY), context->receiver_group_consideration);
 
     if (aeron_uri_subscription_session_id_param(uri_params, params) < 0)
+    {
+        return -1;
+    }
+
+    if (aeron_driver_uri_subscription_validate_position_params(uri_params) < 0)
     {
         return -1;
     }

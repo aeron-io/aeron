@@ -640,3 +640,27 @@ TEST_F(DriverConductorIpcTest, shouldErrorWhenIpcEntityTagIsReserved)
     EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(pub_id));
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
+
+TEST_F(DriverConductorIpcTest, shouldErrorWhenIpcSubscriptionHasIncompletePositionParams)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(client_id, sub_id, AERON_IPC_CHANNEL "?init-term-id=1", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_ipc_subscriptions(&m_conductor.m_conductor), 0u);
+
+    EXPECT_CALL(m_mockCallbacks, broadcastToClient(AERON_RESPONSE_ON_ERROR, _, _)).With(IsError(sub_id));
+    readAllBroadcastsFromConductor(mock_broadcast_handler);
+}
+
+TEST_F(DriverConductorIpcTest, shouldAddIpcSubscriptionWithCompletePositionParams)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id = nextCorrelationId();
+
+    ASSERT_EQ(addSubscription(
+        client_id, sub_id, AERON_IPC_CHANNEL "?init-term-id=1|term-id=3|term-offset=64", STREAM_ID_1), 0);
+    doWorkUntilDone();
+    EXPECT_EQ(aeron_driver_conductor_num_ipc_subscriptions(&m_conductor.m_conductor), 1u);
+}
