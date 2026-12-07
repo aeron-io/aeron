@@ -163,6 +163,40 @@ TEST_F(DriverConductorNetworkTest, shouldCreatePublicationImageForActiveNetworkS
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldStoreReceiverWindowLimitedByTermLengthInImageLogMetadata)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t sub_id_1 = nextCorrelationId();
+    int64_t sub_id_2 = nextCorrelationId();
+    const char *channel_1 = CHANNEL_1 "|rcv-wnd=65536";
+    const char *channel_2 = CHANNEL_2 "|rcv-wnd=8192";
+
+    ASSERT_EQ(addSubscription(client_id, sub_id_1, channel_1, STREAM_ID_1), 0);
+    ASSERT_EQ(addSubscription(client_id, sub_id_2, channel_2, STREAM_ID_1), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    aeron_receive_channel_endpoint_t *endpoint_1 = aeron_driver_conductor_find_receive_channel_endpoint(
+        &m_conductor.m_conductor, channel_1);
+    aeron_receive_channel_endpoint_t *endpoint_2 = aeron_driver_conductor_find_receive_channel_endpoint(
+        &m_conductor.m_conductor, channel_2);
+    ASSERT_NE(nullptr, endpoint_1);
+    ASSERT_NE(nullptr, endpoint_2);
+
+    createPublicationImage(endpoint_1, STREAM_ID_1, 1000);
+    createPublicationImage(endpoint_2, STREAM_ID_1, 1000);
+    EXPECT_EQ(aeron_driver_conductor_num_images(&m_conductor.m_conductor), 2u);
+
+    aeron_publication_image_t *image_1 = aeron_driver_conductor_find_publication_image(
+        &m_conductor.m_conductor, endpoint_1, STREAM_ID_1);
+    aeron_publication_image_t *image_2 = aeron_driver_conductor_find_publication_image(
+        &m_conductor.m_conductor, endpoint_2, STREAM_ID_1);
+    ASSERT_NE(nullptr, image_1);
+    ASSERT_NE(nullptr, image_2);
+    EXPECT_EQ(TERM_LENGTH / 2, image_1->log_meta_data->receiver_window_length);
+    EXPECT_EQ(8192, image_2->log_meta_data->receiver_window_length);
+}
+
 TEST_F(DriverConductorNetworkTest, shouldNotCreatePublicationImageForNonActiveNetworkSubscription)
 {
     int64_t client_id = nextCorrelationId();

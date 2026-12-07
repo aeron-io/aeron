@@ -256,7 +256,7 @@ int aeron_publication_image_create(
         term_buffer_length,
         (int32_t)context->file_page_size,
         0,
-        (int32_t)params.initial_window_length,
+        (int32_t)aeron_receiver_window_length(params.initial_window_length, (size_t)term_buffer_length),
         (int32_t)endpoint->conductor_fields.udp_channel->socket_sndbuf_length,
         (int32_t)context->os_buffer_lengths.default_so_sndbuf,
         (int32_t)context->os_buffer_lengths.max_so_sndbuf,
