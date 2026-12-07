@@ -709,6 +709,28 @@ TEST_F(DriverConductorNetworkTest, shouldErrorWhenStreamIdParamDoesNotMatchNetwo
     readAllBroadcastsFromConductor(mock_broadcast_handler);
 }
 
+TEST_F(DriverConductorNetworkTest, shouldStoreMaxResendInNetworkPublicationLogMetadata)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+    m_context.m_context->max_resend = 7;
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, CHANNEL_1, STREAM_ID_1, false), 0);
+    ASSERT_EQ(addPublication(client_id, pub_id_2, CHANNEL_2 "|max-resend=3", STREAM_ID_1, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    aeron_network_publication_t *pub_1 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_1);
+    aeron_network_publication_t *pub_2 = aeron_driver_conductor_find_network_publication(
+        &m_conductor.m_conductor, pub_id_2);
+    ASSERT_NE(nullptr, pub_1);
+    ASSERT_NE(nullptr, pub_2);
+    EXPECT_EQ(7, pub_1->log_meta_data->max_resend);
+    EXPECT_EQ(3, pub_2->log_meta_data->max_resend);
+}
+
 TEST_F(DriverConductorNetworkTest, shouldAddNetworkPublicationAfterOneWithInvalidFlowControlIsRejected)
 {
     int64_t client_id = nextCorrelationId();
