@@ -446,6 +446,26 @@ TEST_F(DriverConductorIpcTest, shouldUseSessionIdFromTaggedIpcPublication)
     EXPECT_EQ(8192, pub_2->log_meta_data->mtu_length);
 }
 
+TEST_F(DriverConductorIpcTest, shouldStoreMaxResendInIpcPublicationLogMetadata)
+{
+    int64_t client_id = nextCorrelationId();
+    int64_t pub_id_1 = nextCorrelationId();
+    int64_t pub_id_2 = nextCorrelationId();
+    m_context.m_context->max_resend = 7;
+
+    ASSERT_EQ(addPublication(client_id, pub_id_1, AERON_IPC_CHANNEL, STREAM_ID_1, false), 0);
+    ASSERT_EQ(addPublication(client_id, pub_id_2, AERON_IPC_CHANNEL "?max-resend=3", STREAM_ID_2, false), 0);
+    doWorkUntilDone();
+    readAllBroadcastsFromConductor(null_broadcast_handler);
+
+    aeron_ipc_publication_t *pub_1 = aeron_driver_conductor_find_ipc_publication(&m_conductor.m_conductor, pub_id_1);
+    aeron_ipc_publication_t *pub_2 = aeron_driver_conductor_find_ipc_publication(&m_conductor.m_conductor, pub_id_2);
+    ASSERT_NE(nullptr, pub_1);
+    ASSERT_NE(nullptr, pub_2);
+    EXPECT_EQ(7, pub_1->log_meta_data->max_resend);
+    EXPECT_EQ(3, pub_2->log_meta_data->max_resend);
+}
+
 TEST_F(DriverConductorIpcTest, shouldErrorWithUnknownIpcSessionIdTag)
 {
     int64_t client_id = nextCorrelationId();

@@ -321,7 +321,7 @@ int aeron_diver_uri_publication_params(
     params->entity_tag = AERON_URI_INVALID_TAG;
     params->response_correlation_id = AERON_NULL_VALUE;
     params->has_max_resend = false;
-    params->max_resend = 0;
+    params->max_resend = context->max_resend;
     params->is_response =
         (AERON_URI_UDP == uri->type &&
         NULL != uri->params.udp.control_mode &&

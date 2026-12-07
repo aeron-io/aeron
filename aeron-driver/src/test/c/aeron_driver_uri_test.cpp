@@ -570,6 +570,17 @@ TEST_F(DriverUriTest, shouldNotHaveMaxRetransmits)
     EXPECT_FALSE(params.has_max_resend);
 }
 
+TEST_F(DriverUriTest, shouldUseMaxResendFromContextWhenNotInUri)
+{
+    aeron_driver_uri_publication_params_t params;
+    m_context->max_resend = 7;
+
+    EXPECT_EQ(AERON_URI_PARSE("aeron:udp?endpoint=224.10.9.8", &m_uri), 0);
+    EXPECT_EQ(aeron_diver_uri_publication_params(&m_uri, &params, &m_conductor, false), 0);
+    EXPECT_FALSE(params.has_max_resend);
+    EXPECT_EQ(7u, params.max_resend);
+}
+
 TEST_F(DriverUriTest, shouldHaveMaxRetransmits)
 {
     aeron_driver_uri_publication_params_t params;
