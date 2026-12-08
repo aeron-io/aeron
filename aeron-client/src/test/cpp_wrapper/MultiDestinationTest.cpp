@@ -22,6 +22,7 @@
 
 #include "EmbeddedMediaDriver.h"
 #include "Aeron.h"
+#include "AeronCounters.h"
 #include "ChannelUriStringBuilder.h"
 #include "TestUtil.h"
 
@@ -99,6 +100,12 @@ TEST_F(MultiDestinationTest, shouldAddRemoveDestinationFromPublication)
     POLL_FOR(pub->findDestinationResponse(dest1CorrelationId), invoker());
     POLL_FOR(pub->findDestinationResponse(dest2CorrelationId), invoker());
 
+    CountersReader &countersReader = m_aeron->countersReader();
+    int32_t mdcNumDestinationCounterId = countersReader.findByTypeIdAndRegistrationId(
+        AeronCounters::MDC_DESTINATIONS_COUNTER_TYPE_ID, pubRegId);
+    ASSERT_TRUE(CountersReader::NULL_COUNTER_ID != mdcNumDestinationCounterId);
+    POLL_FOR(2 == countersReader.getCounterValue(mdcNumDestinationCounterId), invoker());
+
     POLL_FOR(sub1->isConnected(), invoker());
     POLL_FOR(sub2->isConnected(), invoker());
 
@@ -112,18 +119,16 @@ TEST_F(MultiDestinationTest, shouldAddRemoveDestinationFromPublication)
 
     POLL_FOR(pub->findDestinationResponse(removeDestCorrelationId), invoker());
 
+    POLL_FOR(1 == countersReader.getCounterValue(mdcNumDestinationCounterId), invoker());
+
     POLL_FOR(0 < pub->offer(buffer, 0, 128), invoker());
     POLL_FOR(0 < sub2->poll(m_noOpHandler, 1), invoker());
 
-    EXPECT_EQ(0, sub2->poll(m_noOpHandler, 1));
+    EXPECT_EQ(0, sub1->poll(m_noOpHandler, 1));
 }
 
 TEST_F(MultiDestinationTest, shouldAddRemoveDestinationFromExclusivePublication)
 {
-#ifdef AERON_SANITIZE_ENABLED
-    GTEST_SKIP(); // Currently breaks the sanitizer due to the structure of the API.
-#endif
-
     auto sub1RegId = m_aeron->addSubscription(SUB1_MDC_MANUAL_URI, streamId);
     auto sub2RegId = m_aeron->addSubscription(SUB2_MDC_MANUAL_URI, streamId);
     auto pubRegId = m_aeron->addExclusivePublication(PUB_MDC_MANUAL_URI, streamId);
@@ -132,8 +137,17 @@ TEST_F(MultiDestinationTest, shouldAddRemoveDestinationFromExclusivePublication)
     POLL_FOR_NON_NULL(sub2, m_aeron->findSubscription(sub2RegId), invoker());
     POLL_FOR_NON_NULL(pub, m_aeron->findExclusivePublication(pubRegId), invoker());
 
-    pub->addDestination(SUB1_MDC_MANUAL_URI);
-    pub->addDestination(SUB2_MDC_MANUAL_URI);
+    std::int64_t dest1CorrelationId = pub->addDestination(SUB1_MDC_MANUAL_URI);
+    std::int64_t dest2CorrelationId = pub->addDestination(SUB2_MDC_MANUAL_URI);
+
+    POLL_FOR(pub->findDestinationResponse(dest1CorrelationId), invoker());
+    POLL_FOR(pub->findDestinationResponse(dest2CorrelationId), invoker());
+
+    CountersReader &countersReader = m_aeron->countersReader();
+    int32_t mdcNumDestinationCounterId = countersReader.findByTypeIdAndRegistrationId(
+        AeronCounters::MDC_DESTINATIONS_COUNTER_TYPE_ID, pubRegId);
+    ASSERT_TRUE(CountersReader::NULL_COUNTER_ID != mdcNumDestinationCounterId);
+    POLL_FOR(2 == countersReader.getCounterValue(mdcNumDestinationCounterId), invoker());
 
     POLL_FOR(sub1->isConnected(), invoker());
     POLL_FOR(sub2->isConnected(), invoker());
@@ -144,17 +158,15 @@ TEST_F(MultiDestinationTest, shouldAddRemoveDestinationFromExclusivePublication)
 
     POLL_FOR(0 < sub2->poll(m_noOpHandler, 1), invoker());
 
-    pub->removeDestination(SUB1_MDC_MANUAL_URI);
+    int64_t removeDestCorrelationId = pub->removeDestination(SUB1_MDC_MANUAL_URI);
+    POLL_FOR(pub->findDestinationResponse(removeDestCorrelationId), invoker());
 
-    // The existing C++ API for ExclusivePublications is missing the means to track the add and removal of
-    // destinations.  This is fixed in the wrapper, but the test is written for compatibility with
-    // both APIs so has to take a few liberties in order to work correctly.
-    std::this_thread::sleep_for(std::chrono::seconds(1));
+    POLL_FOR(1 == countersReader.getCounterValue(mdcNumDestinationCounterId), invoker());
 
     POLL_FOR(0 < pub->offer(buffer, 0, 128), invoker());
     POLL_FOR(0 < sub2->poll(m_noOpHandler, 1), invoker());
 
-    EXPECT_EQ(0, sub2->poll(m_noOpHandler, 1));
+    EXPECT_EQ(0, sub1->poll(m_noOpHandler, 1));
 }
 
 TEST_F(MultiDestinationTest, shouldAddAndRemoveDestinationsFromSubscription)
