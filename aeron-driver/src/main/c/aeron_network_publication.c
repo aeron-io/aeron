@@ -496,6 +496,7 @@ int aeron_network_publication_send_data(
     int64_t bytes_sent = 0;
     int64_t available_window = aeron_counter_get_plain(publication->snd_lmt_position.value_addr) - snd_pos;
     int64_t highest_pos = snd_pos;
+    int64_t end_pos[AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND];
     struct iovec iov[AERON_NETWORK_PUBLICATION_MAX_MESSAGES_PER_SEND];
 
     for (size_t i = 0; i < max_vlen && available_window > 0; i++)
@@ -518,6 +519,7 @@ int aeron_network_publication_send_data(
             available_window -= total_available;
             term_offset += total_available;
             highest_pos += total_available;
+            end_pos[i] = highest_pos;
         }
         else if (available < 0)
         {
@@ -539,11 +541,12 @@ int aeron_network_publication_send_data(
     if (vlen > 0)
     {
         int result = aeron_network_publication_do_send(publication, iov, vlen, &bytes_sent);
-        if (vlen == result) /* assume that a partial send from a broken stack will also move the snd-pos */
+        if (result > 0) /* a datagram is sent whole or not at all, so the position moves past those that went */
         {
             publication->time_of_last_data_or_heartbeat_ns = now_ns;
             publication->track_sender_limits = true;
-            aeron_counter_set_release(publication->snd_pos_position.value_addr, highest_pos);
+            aeron_counter_set_release(
+                publication->snd_pos_position.value_addr, end_pos[(result < vlen ? result : vlen) - 1]);
         }
     }
     else if (publication->track_sender_limits && available_window <= 0)
