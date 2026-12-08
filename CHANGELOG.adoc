@@ -46,7 +46,7 @@ frame if they fit into the receive window. (https://github.com/aeron-io/aeron/is
 (https://github.com/aeron-io/aeron/pull/2277[#2277])
 * **[Driver/C]** Check publication entity tags and `session-id` tag values as the Java driver does.
 (https://github.com/aeron-io/aeron/pull/2276[#2276])
-* **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
+* **[Driver/C]** Resolve `session-id=tag:` against IPC publications on IPC channels.
 (https://github.com/aeron-io/aeron/pull/2275[#2275])
 * **[Cluster]** Restart follower election after leader timeout during replay.
 (https://github.com/aeron-io/aeron/pull/2272[#2272])
@@ -169,7 +169,7 @@ frame if they fit into the receive window. (https://github.com/aeron-io/aeron/is
 (https://github.com/aeron-io/aeron/pull/2277[#2277])
 * **[Driver/C]** Check publication entity tags and `session-id` tag values as the Java driver does.
 (https://github.com/aeron-io/aeron/pull/2276[#2276])
-* **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
+* **[Driver/C]** Resolve `session-id=tag:` against IPC publications on IPC channels.
 (https://github.com/aeron-io/aeron/pull/2275[#2275])
 * **[Cluster]** Restart follower election after leader timeout during replay.
 (https://github.com/aeron-io/aeron/pull/2272[#2272])
