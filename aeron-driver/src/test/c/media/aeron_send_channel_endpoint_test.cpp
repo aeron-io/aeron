@@ -393,6 +393,8 @@ TEST_F(SendChannelEndpointTest, destinationTrackerShouldReturnIoVecLengthIfThere
     EXPECT_EQ(0, aeron_distinct_error_log_num_observations(&m_error_log));
     EXPECT_EQ(0, errors);
     EXPECT_EQ(0, shortSends);
+
+    EXPECT_EQ(0, aeron_udp_destination_tracker_close(&destination_tracker));
 }
 
 TEST_F(SendChannelEndpointTest, destinationTrackerShouldReturnIoVecLengthIfDestinationsHaveNoValidSendAddress)
@@ -443,4 +445,6 @@ TEST_F(SendChannelEndpointTest, destinationTrackerShouldReturnIoVecLengthIfDesti
     EXPECT_EQ(0, aeron_distinct_error_log_num_observations(&m_error_log));
     EXPECT_EQ(0, errors);
     EXPECT_EQ(0, shortSends);
+
+    EXPECT_EQ(0, aeron_udp_destination_tracker_close(&destination_tracker));
 }
