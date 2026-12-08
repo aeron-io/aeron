@@ -52,13 +52,9 @@ public class ReplayedBasicSubscriber
 
         final FragmentHandler fragmentHandler = SamplesUtil.printAsciiMessage(STREAM_ID);
 
-        // Create a unique response stream id so not to clash with other archive clients.
-        final AeronArchive.Context archiveCtx = new AeronArchive.Context()
-            .controlResponseStreamId(AeronArchive.Configuration.controlResponseStreamId() + 2);
-
         final AtomicBoolean running = new AtomicBoolean(true);
         try (ShutdownSignalBarrier ignore = new ShutdownSignalBarrier(() -> running.set(false));
-            AeronArchive archive = AeronArchive.connect(archiveCtx))
+            AeronArchive archive = AeronArchive.connect())
         {
             final long recordingId = findLatestRecording(archive);
             final long position = 0L;

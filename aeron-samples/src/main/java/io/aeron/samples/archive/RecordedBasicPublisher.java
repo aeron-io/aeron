@@ -58,13 +58,9 @@ public class RecordedBasicPublisher
     {
         System.out.println("Publishing to " + CHANNEL + " on stream id " + STREAM_ID);
 
-        // Create a unique response stream id so not to clash with other archive clients.
-        final AeronArchive.Context archiveCtx = new AeronArchive.Context()
-            .controlResponseStreamId(AeronArchive.Configuration.controlResponseStreamId() + 1);
-
         final AtomicBoolean running = new AtomicBoolean(true);
         try (ShutdownSignalBarrier ignore = new ShutdownSignalBarrier(() -> running.set(false));
-            AeronArchive archive = AeronArchive.connect(archiveCtx))
+            AeronArchive archive = AeronArchive.connect())
         {
             archive.startRecording(CHANNEL, STREAM_ID, SourceLocation.LOCAL);
 
