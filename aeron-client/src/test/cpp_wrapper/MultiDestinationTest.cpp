@@ -182,6 +182,12 @@ TEST_F(MultiDestinationTest, shouldAddAndRemoveDestinationsFromSubscription)
     POLL_FOR(sub->findDestinationResponse(subDest1), invoker());
     POLL_FOR(sub->findDestinationResponse(subDest2), invoker());
 
+    POLL_FOR(sub->isConnected(), invoker());
+    POLL_FOR(pub1->isConnected(), invoker());
+    POLL_FOR(pub2->isConnected(), invoker());
+
+    EXPECT_EQ(2, sub->imageCount());
+
     POLL_FOR(0 < pub1->offer(buffer, 0, 128), invoker());
     POLL_FOR(0 < sub->poll(m_noOpHandler, 1), invoker());
     POLL_FOR(0 < pub2->offer(buffer, 0, 128), invoker());
@@ -189,7 +195,7 @@ TEST_F(MultiDestinationTest, shouldAddAndRemoveDestinationsFromSubscription)
 
     int64_t removeCorrelationId = sub->removeDestination(channel1);
     POLL_FOR(sub->findDestinationResponse(removeCorrelationId), invoker());
-
+    POLL_FOR(1 == sub->imageCount(), invoker());
 
     POLL_FOR(0 < pub1->offer(buffer, 0, 128), invoker());
     POLL_FOR(0 < pub2->offer(buffer, 0, 128), invoker());
