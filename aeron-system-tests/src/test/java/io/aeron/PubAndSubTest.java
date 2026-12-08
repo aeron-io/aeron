@@ -137,6 +137,7 @@ class PubAndSubTest
 
     private final MediaDriver.Context driverContext = new MediaDriver.Context()
         .publicationConnectionTimeoutNs(MILLISECONDS.toNanos(300))
+        .publicationLingerTimeoutNs(MILLISECONDS.toNanos(1000))
         .imageLivenessTimeoutNs(MILLISECONDS.toNanos(500))
         .timerIntervalNs(MILLISECONDS.toNanos(10))
         .aeronDirectoryName(CommonContext.generateRandomDirName())
