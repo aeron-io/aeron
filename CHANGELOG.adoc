@@ -6,10 +6,45 @@
 
 === Changelog
 
-* **[Client/C]** Allocate aeron_client_handler_cmd_t on the heap rather than the stack.
+
+* **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
+(https://github.com/aeron-io/aeron/pull/2283[#2283])
+* **[Driver/Java]** Store the subscription's sparse setting in an image's log buffer metadata, as the C driver does.
+(https://github.com/aeron-io/aeron/pull/2297[#2297])
+* **[Driver/C]** Store the receiver window in use in an image's log buffer metadata, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2296[#2296])
+* **[Driver/C]** Store the `max-resend` in use in a publication's log buffer metadata, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2295[#2295])
+* **[Driver/C]** Use the Java driver's tag check when looking for clashing subscriptions.
+(https://github.com/aeron-io/aeron/pull/2293[#2293])
+* **[Driver/C]** Validate `init-term-id`, `term-id` and `term-offset` on subscription channels, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2294[#2294])
+* **[Driver/C]** Use an `untethered-linger-timeout` of `0` from the channel, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2292[#2292])
+* **[Driver/C]** Reject an fc param on a unicast channel, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2291[#2291])
+* **[Driver/C]** Build a network publication's flow control from its own channel, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2289[#2289])
+* **[Driver]** Use raw packet length when checking for flow control overflow, i.e. accept packets that end with a padding
+frame if they fit into the receive window. (https://github.com/aeron-io/aeron/issues/2290[#2290])
+* **[Driver/C]** Reject an MTU greater than the max message length for the term length, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2286[#2286])
+* **[Driver/C]** Reject a stream-id param that doesn't match the publication's stream id, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2285[#2285])
+* **[Client/C]** Reject a key without a value at the end of a channel URI.
+(https://github.com/aeron-io/aeron/pull/2282[#2282])
+* **[Driver/C]** Parse tags and timestamp offsets in channel URIs as decimal, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2281[#2281])
+* **[Client/C]** Accept only exactly true or false for boolean channel URI params.
+(https://github.com/aeron-io/aeron/pull/2280[#2280])
+* **[Client/C]** Parse ports and subnet prefix lengths as decimal, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2278[#2278])
+* **[Client/C]** Use the last value of a repeated channel URI param, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2279[#2279])
+* **[Client/C]** Allocate `aeron_client_handler_cmd_t` on the heap rather than the stack.
 * **[Client/C]** Parse channel URI numbers as decimal and reject an invalid multicast ttl, as the Java driver does.
 (https://github.com/aeron-io/aeron/pull/2277[#2277])
-* **[Driver/C]** Check publication entity tags and session-id tag values as the Java driver does.
+* **[Driver/C]** Check publication entity tags and `session-id` tag values as the Java driver does.
 (https://github.com/aeron-io/aeron/pull/2276[#2276])
 * **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
 (https://github.com/aeron-io/aeron/pull/2275[#2275])
@@ -104,6 +139,44 @@ arrive. (https://github.com/aeron-io/aeron/issues/2224[#2224])
 * **[Java]** Upgrade to `jackson-dataformat-cbor` 3.3.0.
 * **[Java]** Upgrade to `jgit` 7.8.1.202611041320-r.
 * **[C]** Upgrade to `CMake` 4.4.5.
+
+== 1.54.4 (unreleased)
+
+* **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
+(https://github.com/aeron-io/aeron/pull/2283[#2283])
+* **[Driver/C]** Use the Java driver's tag check when looking for clashing subscriptions.
+(https://github.com/aeron-io/aeron/pull/2293[#2293])
+* **[Driver/C]** Validate `init-term-id`, `term-id` and `term-offset` on subscription channels, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2294[#2294])
+* **[Driver/C]** Build a network publication's flow control from its own channel, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2289[#2289])
+* **[Driver]** Use raw packet length when checking for flow control overflow, i.e. accept packets that end with a padding
+frame if they fit into the receive window. (https://github.com/aeron-io/aeron/issues/2290[#2290])
+* **[Driver/C]** Reject a `stream-id` param that doesn't match the publication's stream id, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2285[#2285])
+* **[Client/C]** Reject a key without a value at the end of a channel URI.
+(https://github.com/aeron-io/aeron/pull/2282[#2282])
+* **[Driver/C]** Parse tags and timestamp offsets in channel URIs as decimal, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2281[#2281])
+* **[Client/C]** Accept only exactly true or false for boolean channel URI params.
+(https://github.com/aeron-io/aeron/pull/2280[#2280])
+* **[Client/C]** Parse ports and subnet prefix lengths as decimal, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2278[#2278])
+* **[Client/C]** Use the last value of a repeated channel URI param, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2279[#2279])
+* **[Client/C]** Allocate `aeron_client_handler_cmd_t` on the heap rather than the stack.
+* **[Client/C]** Parse channel URI numbers as decimal and reject an invalid multicast ttl, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2277[#2277])
+* **[Driver/C]** Check publication entity tags and `session-id` tag values as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2276[#2276])
+* **[Driver/C]** Resolve session-id=tag: against IPC publications on IPC channels.
+(https://github.com/aeron-io/aeron/pull/2275[#2275])
+* **[Cluster]** Restart follower election after leader timeout during replay.
+(https://github.com/aeron-io/aeron/pull/2272[#2272])
+* **[Driver/C]** Ensure that `Bytes currently mapped` is correctly decremented when a log buffer is freed.
+* **[Client/C]** Pass each fragment's own frame to the reserved value supplier.
+(https://github.com/aeron-io/aeron/pull/2273[#2273])
+* **[Java]** Upgrade to `Gradle` 9.9.3.
 
 == 1.54.3 (2026-11-25)
 
