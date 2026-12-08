@@ -822,6 +822,34 @@ class DriverConductorTest
             anyLong(), eq(STREAM_ID_1), eq(SESSION_ID), anyLong(), anyInt(), anyString(), anyString());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void shouldStoreSubscriptionSparseAndReliableInImageLogMetadata(final boolean sparse)
+    {
+        final boolean reliable = !sparse;
+        driverProxy.addSubscription(CHANNEL_4000 + "|sparse=" + sparse + "|reliable=" + reliable, STREAM_ID_1);
+
+        doWorkUntilComplete();
+
+        final ArgumentCaptor<ReceiveChannelEndpoint> captor1 = ArgumentCaptor.forClass(ReceiveChannelEndpoint.class);
+        verify(receiverProxy).registerReceiveChannelEndpoint(captor1.capture());
+        receiveChannelEndpoint = captor1.getValue();
+
+        driverConductor.onCreatePublicationImage(
+            SESSION_ID, STREAM_ID_1, 1, 2, 160, TERM_BUFFER_LENGTH, MTU_LENGTH, 0,
+            (short)0, mock(InetSocketAddress.class), new InetSocketAddress("localhost", 4400), receiveChannelEndpoint);
+
+        doWorkUntilComplete();
+        doWorkUntilComplete();
+
+        final ArgumentCaptor<PublicationImage> captor2 = ArgumentCaptor.forClass(PublicationImage.class);
+        verify(receiverProxy).newPublicationImage(eq(receiveChannelEndpoint), captor2.capture());
+
+        final UnsafeBuffer logMetaData = captor2.getValue().rawLog().metaData();
+        assertEquals(sparse, LogBufferDescriptor.sparse(logMetaData));
+        assertEquals(reliable, LogBufferDescriptor.reliable(logMetaData));
+    }
+
     @Test
     void shouldNotCreateImageOnUnknownSubscription()
     {
