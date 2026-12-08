@@ -541,12 +541,11 @@ int aeron_network_publication_send_data(
     if (vlen > 0)
     {
         int result = aeron_network_publication_do_send(publication, iov, vlen, &bytes_sent);
-        if (result > 0) /* a datagram is sent whole or not at all, so the position moves past those that went */
+        if (result > 0) /* partial sends should also move the `snd_pos` */
         {
             publication->time_of_last_data_or_heartbeat_ns = now_ns;
             publication->track_sender_limits = true;
-            aeron_counter_set_release(
-                publication->snd_pos_position.value_addr, end_pos[(result < vlen ? result : vlen) - 1]);
+            aeron_counter_set_release( publication->snd_pos_position.value_addr, end_pos[result - 1]);
         }
     }
     else if (publication->track_sender_limits && available_window <= 0)
