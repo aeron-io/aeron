@@ -545,7 +545,7 @@ int aeron_network_publication_send_data(
         {
             publication->time_of_last_data_or_heartbeat_ns = now_ns;
             publication->track_sender_limits = true;
-            aeron_counter_set_release( publication->snd_pos_position.value_addr, end_pos[result - 1]);
+            aeron_counter_set_release(publication->snd_pos_position.value_addr, end_pos[result - 1]);
         }
     }
     else if (publication->track_sender_limits && available_window <= 0)

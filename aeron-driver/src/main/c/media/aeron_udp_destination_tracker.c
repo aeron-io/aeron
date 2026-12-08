@@ -106,7 +106,7 @@ int aeron_udp_destination_tracker_send(
     const int64_t now_ns = aeron_clock_cached_nano_time(tracker->cached_clock);
     const bool is_dynamic_control_mode = !tracker->is_manual_control_mode;
     const int length = (int)tracker->destinations.length;
-    int result = (int)iov_length;
+    int result = 0, send_count = 0;
     int to_be_removed = 0;
 
     *bytes_sent = 0;
@@ -128,6 +128,7 @@ int aeron_udp_destination_tracker_send(
         }
         else if (AF_UNSPEC != entry->addr.ss_family)
         {
+            send_count++;
             int64_t sendmsg_bytes_sent = 0;
             const int sendmsg_result = tracker->data_paths->send_func(
                 tracker->data_paths, transport, &entry->addr, iov, iov_length, &sendmsg_bytes_sent);
@@ -135,17 +136,17 @@ int aeron_udp_destination_tracker_send(
             {
                 AERON_APPEND_ERR("receiver_id=%" PRIi64, entry->receiver_id);
                 aeron_udp_channel_transport_log_send_error(transport, &entry->addr);
-                result = 0;
             }
             else if (iov_length != (size_t)sendmsg_result)
             {
                 aeron_counter_increment(transport->short_sends_counter);
-                result = 0;
             }
-            else
+
+            if (sendmsg_result > result)
             {
-                *bytes_sent += sendmsg_bytes_sent;
+                result = sendmsg_result;
             }
+            *bytes_sent += sendmsg_bytes_sent;
         }
     }
 
@@ -159,6 +160,7 @@ int aeron_udp_destination_tracker_send(
         }
         else if (AF_UNSPEC != entry->addr.ss_family)
         {
+            send_count++;
             int64_t sendmsg_bytes_sent = 0;
             const int sendmsg_result = tracker->data_paths->send_func(
                 tracker->data_paths, transport, &entry->addr, iov, iov_length, &sendmsg_bytes_sent);
@@ -166,17 +168,17 @@ int aeron_udp_destination_tracker_send(
             {
                 AERON_APPEND_ERR("receiver_id=%" PRIi64, entry->receiver_id);
                 aeron_udp_channel_transport_log_send_error(transport, &entry->addr);
-                result = 0;
             }
             else if (iov_length != (size_t)sendmsg_result)
             {
                 aeron_counter_increment(transport->short_sends_counter);
-                result = 0;
             }
-            else
+
+            if (sendmsg_result > result)
             {
-                *bytes_sent += sendmsg_bytes_sent;
+                result = sendmsg_result;
             }
+            *bytes_sent += sendmsg_bytes_sent;
         }
     }
 
@@ -185,7 +187,7 @@ int aeron_udp_destination_tracker_send(
         aeron_udp_destination_tracker_remove_inactive_destinations(tracker, now_ns);
     }
 
-    return result;
+    return 0 == send_count ? (int)iov_length : result;
 }
 
 static bool aeron_udp_destination_tracker_same_port(struct sockaddr_storage *lhs, struct sockaddr_storage *rhs)

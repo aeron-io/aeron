@@ -304,8 +304,8 @@ TEST_F(SendChannelEndpointTest, shouldDelegateSendToDestinationTracker)
     iovec iov = {};
     int64_t byteSent = 0;
 
-    EXPECT_EQ(0, aeron_send_channel_send(&endpoint, &iov, 5, &byteSent));
-    EXPECT_EQ(1024, byteSent);
+    EXPECT_EQ(5, aeron_send_channel_send(&endpoint, &iov, 5, &byteSent));
+    EXPECT_EQ(1222, byteSent);
     EXPECT_EQ(0, aeron_errcode());
     EXPECT_EQ(1, aeron_distinct_error_log_num_observations(&m_error_log));
     EXPECT_EQ(1, errors);
@@ -334,8 +334,8 @@ TEST_F(SendChannelEndpointTest, shouldDelegateSendToDestinationTracker)
 
     errors = shortSends = 0;
     byteSent = 0;
-    EXPECT_EQ(0, aeron_send_channel_send(&endpoint, &iov, 5, &byteSent));
-    EXPECT_EQ(1024, byteSent);
+    EXPECT_EQ(5, aeron_send_channel_send(&endpoint, &iov, 5, &byteSent));
+    EXPECT_EQ(1222, byteSent);
     EXPECT_EQ(0, errors);
     EXPECT_EQ(2, shortSends);
 
@@ -350,4 +350,97 @@ TEST_F(SendChannelEndpointTest, shouldDelegateSendToDestinationTracker)
     EXPECT_EQ(0, shortSends);
 
     EXPECT_EQ(0, aeron_udp_destination_tracker_close(&destination_tracker));
+}
+
+TEST_F(SendChannelEndpointTest, destinationTrackerShouldReturnIoVecLengthIfThereAreNotDestinations)
+{
+    int64_t num_destinations = 0;
+    aeron_udp_destination_tracker_t destination_tracker = {};
+    destination_tracker.num_destinations_addr = &num_destinations;
+    aeron_clock_cache_t cached_clock = {};
+    destination_tracker.cached_clock = &cached_clock;
+
+    aeron_udp_channel_data_paths_t data_paths = {};
+    auto sendFunc = [](
+        aeron_udp_channel_data_paths_t *data_paths,
+        aeron_udp_channel_transport_t *transport,
+        struct sockaddr_storage *address,
+        struct iovec *iov,
+        size_t iov_length,
+        int64_t *bytes_sent)
+    {
+        *bytes_sent = 4096;
+        return (int)iov_length;
+    };
+    data_paths.send_func = sendFunc;
+
+    EXPECT_EQ(0, aeron_udp_destination_tracker_init(&destination_tracker, &data_paths, &cached_clock, true, 1000000000));
+
+    int64_t errors = 0;
+    int64_t shortSends = 0;
+    aeron_send_channel_endpoint_t endpoint = {};
+    endpoint.transport.error_log = &m_error_log;
+    endpoint.transport.errors_counter = &errors;
+    endpoint.transport.short_sends_counter = &shortSends;
+    endpoint.destination_tracker = &destination_tracker;
+    iovec iov = {};
+    int64_t byteSent = 0;
+
+    size_t iov_length = 7;
+    EXPECT_EQ(iov_length, aeron_send_channel_send(&endpoint, &iov, iov_length, &byteSent));
+    EXPECT_EQ(0, byteSent);
+    EXPECT_EQ(0, aeron_errcode());
+    EXPECT_EQ(0, aeron_distinct_error_log_num_observations(&m_error_log));
+    EXPECT_EQ(0, errors);
+    EXPECT_EQ(0, shortSends);
+}
+
+TEST_F(SendChannelEndpointTest, destinationTrackerShouldReturnIoVecLengthIfDestinationsHaveNoValidSendAddress)
+{
+    int64_t num_destinations = 0;
+    aeron_udp_destination_tracker_t destination_tracker = {};
+    destination_tracker.num_destinations_addr = &num_destinations;
+    aeron_clock_cache_t cached_clock = {};
+    destination_tracker.cached_clock = &cached_clock;
+
+    aeron_udp_channel_data_paths_t data_paths = {};
+    auto sendFunc = [](
+        aeron_udp_channel_data_paths_t *data_paths,
+        aeron_udp_channel_transport_t *transport,
+        struct sockaddr_storage *address,
+        struct iovec *iov,
+        size_t iov_length,
+        int64_t *bytes_sent)
+    {
+        *bytes_sent = 4096;
+        return (int)iov_length;
+    };
+    data_paths.send_func = sendFunc;
+
+    EXPECT_EQ(0, aeron_udp_destination_tracker_init(&destination_tracker, &data_paths, &cached_clock, true, 1000000000));
+
+    sockaddr_storage addr1;
+    auto *addr_in = reinterpret_cast<sockaddr_in *>(&addr1);
+    addr_in->sin_family = AF_UNSPEC;
+    addr_in->sin_port = 0;
+    EXPECT_EQ(0, aeron_udp_destination_tracker_manual_add_destination(
+        &destination_tracker, 0, nullptr, &addr1, 1));
+
+    int64_t errors = 0;
+    int64_t shortSends = 0;
+    aeron_send_channel_endpoint_t endpoint = {};
+    endpoint.transport.error_log = &m_error_log;
+    endpoint.transport.errors_counter = &errors;
+    endpoint.transport.short_sends_counter = &shortSends;
+    endpoint.destination_tracker = &destination_tracker;
+    iovec iov = {};
+    int64_t byteSent = 0;
+
+    size_t iov_length = 13;
+    EXPECT_EQ(iov_length, aeron_send_channel_send(&endpoint, &iov, iov_length, &byteSent));
+    EXPECT_EQ(0, byteSent);
+    EXPECT_EQ(0, aeron_errcode());
+    EXPECT_EQ(0, aeron_distinct_error_log_num_observations(&m_error_log));
+    EXPECT_EQ(0, errors);
+    EXPECT_EQ(0, shortSends);
 }
