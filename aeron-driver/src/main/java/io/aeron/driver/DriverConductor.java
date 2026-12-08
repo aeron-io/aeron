@@ -3734,7 +3734,7 @@ public final class DriverConductor implements Agent
                 subscriptionParams.isTether,
                 subscriptionParams.isRejoin,
                 streamInterest.reliable,
-                streamInterest.reliable,
+                streamInterest.sparse,
                 streamInterest.multicastSemantics,
                 subscriptionParams.isResponse,
                 publicationWindowLength,
