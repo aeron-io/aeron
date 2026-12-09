@@ -50,7 +50,7 @@ class OverlappingElectionsClusterTest
     static void beforeAll()
     {
         leaderInstrumentor = new ClusterInstrumentor(TermZeroLeader.class, "Election", "leaderLogReplication");
-        candidateInstrumentor = new ClusterInstrumentor(TermOneCandidate.class, "Election", "candidateBallot");
+        candidateInstrumentor = new ClusterInstrumentor(LaterTermCandidate.class, "Election", "candidateBallot");
     }
 
     @AfterAll
@@ -75,10 +75,16 @@ class OverlappingElectionsClusterTest
         }
     }
 
-    public static class TermOneCandidate
+    /**
+     * Stalls the first candidate to win a quorum of votes after term 0, and only in that term. Usually that is term 1,
+     * but both followers can nominate for term 1 at about the same time and split the vote between them, the term 0
+     * leader being stalled, and then a quorum is first won in a later term.
+     */
+    public static class LaterTermCandidate
     {
         static volatile boolean isStalling = true;
         static volatile boolean hasStalled = false;
+        static volatile long stalledCandidateTermId = NULL_VALUE;
 
         @Advice.OnMethodEnter
         static void candidateBallot(
@@ -86,10 +92,12 @@ class OverlappingElectionsClusterTest
             @Advice.FieldValue("clusterMembers") final ClusterMember[] clusterMembers)
         {
             while (isStalling &&
-                1 == candidateTermId &&
+                0 < candidateTermId &&
+                (NULL_VALUE == stalledCandidateTermId || candidateTermId == stalledCandidateTermId) &&
                 ClusterMember.isQuorumLeader(clusterMembers, candidateTermId) &&
                 !Thread.currentThread().isInterrupted())
             {
+                stalledCandidateTermId = candidateTermId;
                 hasStalled = true;
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
             }
@@ -106,20 +114,20 @@ class OverlappingElectionsClusterTest
         // Node 0 wins term 0 but has not sent NewLeadershipTerm.
         awaitElectionState(cluster.node(TermZeroLeader.NODE_ID), ElectionState.LEADER_LOG_REPLICATION);
 
-        // Clear the appointed leader so the followers can run for term 1 while node 0 is stalled.
+        // Clear the appointed leader so the followers can run for a later term while node 0 is stalled.
         for (int i = 0; i < cluster.memberCount(); i++)
         {
             cluster.node(i).consensusModule().context().appointedLeaderId(NULL_VALUE);
         }
 
-        // The term 1 candidate is in CANDIDATE_BALLOT with a quorum of votes.
-        Tests.await(() -> TermOneCandidate.hasStalled);
+        // The later term candidate is in CANDIDATE_BALLOT with a quorum of votes.
+        Tests.await(() -> LaterTermCandidate.hasStalled);
 
         // Allow the term 0 leader to announce its leadership.
         TermZeroLeader.isStalling = false;
 
         // The voter's FOLLOWER_BALLOT times out to CANVASS.
-        // The voter and the term 0 leader must elect a leader while the term 1 candidate remains stalled.
+        // The voter and the term 0 leader must elect a leader while the later term candidate remains stalled.
         cluster.awaitLeaderWithoutElectionTerminationCheck(NULL_VALUE);
 
         final int messageCount = 10;
@@ -128,7 +136,7 @@ class OverlappingElectionsClusterTest
         cluster.awaitResponseMessageCount(messageCount);
 
         // The candidate resumes
-        TermOneCandidate.isStalling = false;
+        LaterTermCandidate.isStalling = false;
         cluster.awaitServicesMessageCount(messageCount);
         cluster.awaitLeader();
         cluster.sendAndAwaitMessages(messageCount, messageCount * 2);
