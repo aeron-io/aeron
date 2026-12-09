@@ -6,7 +6,6 @@
 
 === Changelog
 
-
 * **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
 (https://github.com/aeron-io/aeron/pull/2283[#2283])
 * **[Driver/Java]** Store the subscription's sparse setting in an image's log buffer metadata, as the C driver does.
@@ -141,7 +140,7 @@ arrive. (https://github.com/aeron-io/aeron/issues/2224[#2224])
 * **[Java]** Upgrade to `jgit` 7.8.1.202611041320-r.
 * **[C]** Upgrade to `CMake` 4.4.5.
 
-== 1.54.4 (unreleased)
+== 1.54.4 (2026-12-09)
 
 * **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
 (https://github.com/aeron-io/aeron/pull/2283[#2283])
