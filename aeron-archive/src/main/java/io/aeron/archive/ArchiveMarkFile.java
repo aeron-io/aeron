@@ -102,7 +102,8 @@ public class ArchiveMarkFile implements AutoCloseable
             alignedTotalFileLength(ctx),
             ctx.errorBufferLength(),
             ctx.epochClock(),
-            LIVENESS_TIMEOUT_MS);
+            LIVENESS_TIMEOUT_MS,
+            CommonContext.fallbackLogger(ctx.properties()));
 
         encode(ctx);
     }
@@ -113,6 +114,17 @@ public class ArchiveMarkFile implements AutoCloseable
         final int errorBufferLength,
         final EpochClock epochClock,
         final long timeoutMs)
+    {
+        this(file, totalFileLength, errorBufferLength, epochClock, timeoutMs, null);
+    }
+
+    ArchiveMarkFile(
+        final File file,
+        final int totalFileLength,
+        final int errorBufferLength,
+        final EpochClock epochClock,
+        final long timeoutMs,
+        final PrintStream fallbackLogger)
     {
         final MessageHeaderDecoder messageHeaderDecoder = new MessageHeaderDecoder();
 
@@ -151,7 +163,8 @@ public class ArchiveMarkFile implements AutoCloseable
                     final UnsafeBuffer existingErrorBuffer = new UnsafeBuffer(
                         existingBuffer, headerDecoder.headerLength(), existingErrorBufferLength);
 
-                    saveExistingErrors(file, existingErrorBuffer, CommonContext.fallbackLogger());
+                    saveExistingErrors(file, existingErrorBuffer, null != fallbackLogger ?
+                        fallbackLogger : CommonContext.fallbackLogger());
                     existingErrorBuffer.setMemory(0, existingErrorBufferLength, (byte)0);
                 }
             }
@@ -478,7 +491,9 @@ public class ArchiveMarkFile implements AutoCloseable
 
         final int filePageSize = null != ctx.aeron() ? ctx.aeron().context().filePageSize() :
             CommonContext.driverFilePageSize(
-                new File(ctx.aeronDirectoryName()), ctx.epochClock(), new CommonContext().driverTimeoutMs());
+                new File(ctx.aeronDirectoryName()),
+                ctx.epochClock(),
+                new CommonContext(ctx.properties()).driverTimeoutMs());
 
         LogBufferDescriptor.checkPageSize(filePageSize);
 
