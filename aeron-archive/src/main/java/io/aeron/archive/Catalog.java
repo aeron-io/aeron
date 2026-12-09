@@ -1079,7 +1079,15 @@ final class Catalog implements AutoCloseable
         if (VALID == headerDecoder.state() && NULL_POSITION == decoder.stopPosition())
         {
             final List<String> segmentFiles = segmentFilesByRecordingId.getOrDefault(recordingId, emptyList());
-            final String maxSegmentFile = findSegmentFileWithHighestPosition(segmentFiles);
+            final String highestSegmentFile = findSegmentFileWithHighestPosition(segmentFiles);
+            final String maxSegmentFile = findSegmentFileToRecoverFrom(
+                archiveDir,
+                segmentFiles,
+                highestSegmentFile,
+                decoder.startPosition(),
+                decoder.termBufferLength(),
+                decoder.segmentFileLength(),
+                buffer);
 
             encoder.stopPosition(computeStopPosition(
                 archiveDir,
@@ -1098,6 +1106,12 @@ final class Catalog implements AutoCloseable
                 }));
 
             encoder.stopTimestamp(epochClock.time());
+
+            if (null != highestSegmentFile && !highestSegmentFile.equals(maxSegmentFile))
+            {
+                // The empty segment file created ahead of the recorder, which a later roll-over must not find.
+                IoUtil.deleteIfExists(new File(archiveDir, highestSegmentFile));
+            }
         }
     }
 
@@ -1190,6 +1204,76 @@ final class Catalog implements AutoCloseable
         }
 
         return maxFileName;
+    }
+
+    /**
+     * Find the segment file to recover the stop position of a recording from, when the recording was not stopped.
+     * <p>
+     * This is the segment file with the highest position, unless that file has no fragment in it and the segment file
+     * before it is not complete. The conductor creates the next segment file of a recording ahead of the recorder, so
+     * the recording stopped in the segment before such an empty file. An empty file after a complete segment is one
+     * the recorder rolled over to, and the recording stopped at its start.
+     *
+     * @param archiveDir     containing the segment files.
+     * @param segmentFiles   of the recording.
+     * @param maxSegmentFile the segment file with the highest position, or null when there is none.
+     * @param startPosition  of the recording.
+     * @param termLength     of the recording.
+     * @param segmentLength  of the recording.
+     * @param buffer         to read segment files with.
+     * @return the segment file to recover the stop position from, or null when there is none.
+     */
+    static String findSegmentFileToRecoverFrom(
+        final File archiveDir,
+        final List<String> segmentFiles,
+        final String maxSegmentFile,
+        final long startPosition,
+        final int termLength,
+        final int segmentLength,
+        final UnsafeBuffer buffer)
+    {
+        if (null == maxSegmentFile)
+        {
+            return null;
+        }
+
+        final int startTermOffset = (int)(startPosition & (termLength - 1));
+        final long startTermBasePosition = startPosition - startTermOffset;
+        final long previousSegmentPosition = parseSegmentFilePosition(maxSegmentFile) - segmentLength;
+        if (previousSegmentPosition < startTermBasePosition || !isEmptySegmentFile(archiveDir, maxSegmentFile))
+        {
+            return maxSegmentFile;
+        }
+
+        final String previousSegmentFile = Archive.segmentFileName(
+            parseSegmentFileRecordingId(maxSegmentFile), previousSegmentPosition);
+        if (!segmentFiles.contains(previousSegmentFile))
+        {
+            return maxSegmentFile;
+        }
+
+        final int fileOffset = previousSegmentPosition == startTermBasePosition ? startTermOffset : 0;
+        final int previousStopOffset = recoverStopOffset(
+            archiveDir, previousSegmentFile, fileOffset, segmentLength, (file) -> false, null, buffer);
+
+        return previousStopOffset < segmentLength ? previousSegmentFile : maxSegmentFile;
+    }
+
+    private static boolean isEmptySegmentFile(final File archiveDir, final String segmentFile)
+    {
+        final File file = new File(archiveDir, segmentFile);
+        try (FileChannel segmentFileChannel = FileChannel.open(file.toPath(), READ))
+        {
+            final ByteBuffer frameLengthBuffer = ByteBuffer.allocate(SIZE_OF_INT).order(LITTLE_ENDIAN);
+
+            return SIZE_OF_INT != readNextChunk(segmentFileChannel, frameLengthBuffer, 0, SIZE_OF_INT) ||
+                frameLengthBuffer.getInt(0) <= 0;
+        }
+        catch (final IOException ex)
+        {
+            LangUtil.rethrowUnchecked(ex);
+            return false;
+        }
     }
 
     static long parseSegmentFilePosition(final String filename)

@@ -1293,7 +1293,24 @@ public final class ArchiveTool
 
         try
         {
-            maxSegmentFile = findSegmentFileWithHighestPosition(segmentFiles);
+            final String highestSegmentFile = findSegmentFileWithHighestPosition(segmentFiles);
+            maxSegmentFile = NULL_POSITION != stopPosition ? highestSegmentFile : findSegmentFileToRecoverFrom(
+                archiveDir,
+                segmentFiles,
+                highestSegmentFile,
+                startPosition,
+                termLength,
+                segmentLength,
+                headerFlyweight);
+            if (null != highestSegmentFile && !highestSegmentFile.equals(maxSegmentFile))
+            {
+                // The empty segment file created ahead of the recorder, which a later roll-over must not find.
+                IoUtil.deleteIfExists(new File(archiveDir, highestSegmentFile));
+                segmentFiles.remove(highestSegmentFile);
+                out.println("(recordingId=" + recordingId + ") deleted empty segment file ahead of the recording: " +
+                    highestSegmentFile);
+            }
+
             if (maxSegmentFile != null)
             {
                 final long maxSegmentPosition = parseSegmentFilePosition(maxSegmentFile) + (segmentLength - 1);

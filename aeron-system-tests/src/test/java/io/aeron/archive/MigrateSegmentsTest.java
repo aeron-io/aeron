@@ -170,8 +170,12 @@ class MigrateSegmentsTest
 
         final File archiveDir = archive.context().archiveDir();
 
+        // the conductor creates the next segment file of a live recording ahead of the recorder
+        final String dstFileNamePrefix = dstRecordingId + "-";
         final String[] segmentFiles = archiveDir.list(
-            (dir, name) -> name.endsWith(".rec") || name.endsWith(".rec.del"));
+            (dir, name) -> (name.endsWith(".rec") || name.endsWith(".rec.del")) &&
+            !(dst.state() == RecordingState.LIVE && name.startsWith(dstFileNamePrefix) && name.endsWith(".rec") &&
+            Catalog.parseSegmentFilePosition(name) > dst.recordedPosition()));
         assertThat(segmentFiles, arrayContainingInAnyOrder(testCase.expectedSegments(dstRecordingId)));
 
         assertEquals(originalChecksum.getValue(), migratedChecksum.getValue());

@@ -706,6 +706,22 @@ class ArchiveToolTests
     }
 
     @Test
+    void verifyRecordingShouldDeleteAnEmptySegmentFileCreatedAheadOfTheRecorder() throws IOException
+    {
+        final File emptySegmentFile = createFile(segmentFileName(validRecording0, SEGMENT_LENGTH));
+        writeToSegmentFile(emptySegmentFile, SEGMENT_LENGTH, (byteBuffer, dataHeaderFlyweight, fileChannel) -> {});
+
+        assertTrue(verifyRecording(
+            out, archiveDir, validRecording0, emptySet(), null, epochClock, (file) -> false));
+
+        assertFalse(emptySegmentFile.exists());
+        try (Catalog catalog = openCatalogReadOnly(archiveDir, epochClock))
+        {
+            assertRecording(catalog, validRecording0, VALID, 0, 0, TERM_LENGTH + 64, 15, 100, 0, 2, "ch2", "src2");
+        }
+    }
+
+    @Test
     void verifyRecordingValidRecordingShouldUseStartPositionIfNoSegmentFilesExist()
     {
         assertTrue(verifyRecording(

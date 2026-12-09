@@ -42,6 +42,7 @@ import java.nio.MappedByteBuffer;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static io.aeron.archive.Archive.Configuration.CATALOG_FILE_NAME;
@@ -429,6 +430,56 @@ class CatalogTest
     }
 
     @Test
+    void shouldFixPositionFromTheSegmentBeforeAnEmptySegmentFileCreatedAheadOfTheRecorder() throws Exception
+    {
+        final long newRecordingId = newRecording();
+        final File firstSegmentFile = new File(archiveDir, segmentFileName(newRecordingId, 0));
+        final File secondSegmentFile = new File(archiveDir, segmentFileName(newRecordingId, SEGMENT_LENGTH));
+        writeSegmentFile(firstSegmentFile, 0, 1024, 128);
+        writeSegmentFile(secondSegmentFile, 0);
+
+        currentTimeMs = 42L;
+
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            assertTrue(catalog.forEntry(
+                newRecordingId,
+                (recordingDescriptorOffset, headerEncoder, headerDecoder, descriptorEncoder, descriptorDecoder) ->
+                {
+                    assertEquals(42L, descriptorDecoder.stopTimestamp());
+                    assertEquals(1024L + 128L, descriptorDecoder.stopPosition());
+                }));
+        }
+
+        assertTrue(firstSegmentFile.exists());
+        assertFalse(secondSegmentFile.exists());
+    }
+
+    @Test
+    void shouldFixPositionAtTheStartOfAnEmptySegmentFileAfterACompleteSegment() throws Exception
+    {
+        final long newRecordingId = newRecording();
+        final File firstSegmentFile = new File(archiveDir, segmentFileName(newRecordingId, 0));
+        final File secondSegmentFile = new File(archiveDir, segmentFileName(newRecordingId, SEGMENT_LENGTH));
+        final int[] frameLengths = new int[11];
+        Arrays.fill(frameLengths, 1024);
+        // the padding to the end of the segment straddles a page boundary, with only its header written
+        writeSegmentFile(firstSegmentFile, SEGMENT_LENGTH - 11 * 1024, frameLengths);
+        writeSegmentFile(secondSegmentFile, 0);
+
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            assertTrue(catalog.forEntry(
+                newRecordingId,
+                (recordingDescriptorOffset, headerEncoder, headerDecoder, descriptorEncoder, descriptorDecoder) ->
+                    assertEquals(SEGMENT_LENGTH, descriptorDecoder.stopPosition())));
+        }
+
+        assertTrue(firstSegmentFile.exists());
+        assertTrue(secondSegmentFile.exists());
+    }
+
+    @Test
     void shouldFixTimestampAndPositionAfterFailureSamePage() throws Exception
     {
         final long newRecordingId = newRecording();
@@ -729,6 +780,33 @@ class CatalogTest
     {
         final ByteBuffer bb = allocate(1);
         log.write(bb, segmentLength - 1);
+    }
+
+    private static void writeSegmentFile(final File file, final int paddingLength, final int... frameLengths)
+        throws IOException
+    {
+        try (FileChannel log = FileChannel.open(file.toPath(), READ, WRITE, CREATE_NEW))
+        {
+            final ByteBuffer bb = allocate(HEADER_LENGTH);
+            final DataHeaderFlyweight flyweight = new DataHeaderFlyweight(bb);
+            int offset = 0;
+            for (final int frameLength : frameLengths)
+            {
+                flyweight.headerType(DataHeaderFlyweight.HDR_TYPE_DATA);
+                flyweight.frameLength(frameLength);
+                log.write(bb.clear(), offset);
+                offset += frameLength;
+            }
+
+            if (paddingLength > 0)
+            {
+                flyweight.headerType(DataHeaderFlyweight.HDR_TYPE_PAD);
+                flyweight.frameLength(paddingLength);
+                log.write(bb.clear(), offset);
+            }
+
+            setSegmentLength(log, SEGMENT_LENGTH);
+        }
     }
 
     private long newRecording()

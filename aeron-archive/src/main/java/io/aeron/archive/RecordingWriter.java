@@ -17,6 +17,7 @@ package io.aeron.archive;
 
 import io.aeron.Image;
 import io.aeron.archive.checksum.Checksum;
+import io.aeron.archive.client.ArchiveEvent;
 import io.aeron.archive.client.ArchiveException;
 import io.aeron.exceptions.StorageSpaceException;
 import io.aeron.logbuffer.BlockHandler;
@@ -33,6 +34,8 @@ import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static io.aeron.archive.client.AeronArchive.segmentFileBasePosition;
 import static io.aeron.logbuffer.FrameDescriptor.*;
@@ -49,9 +52,25 @@ import static org.agrona.BitUtil.align;
  * <li>Easier testing and in particular simplified re-use in testing.</li>
  * <li>Isolation of an external relationship, namely the file system.</li>
  * </ul>
+ * <p>
+ * <b>Segment files:</b> creating a segment file and closing one are file system metadata operations which can take
+ * tens of microseconds each. To keep them off the recorder thread the conductor calls {@link #manageSegmentFiles()}
+ * on its duty cycle: it creates the next segment file once the recorder has moved into a new segment, and it closes
+ * the segment file the recorder has left. At a roll-over the recorder takes the prepared file when there is one, and
+ * otherwise closes and creates the files itself as before.
  */
 final class RecordingWriter implements BlockHandler, AutoCloseable
 {
+    // The states of the hand-over of the next segment file between the recorder and the conductor. Only the
+    // conductor moves IDLE -> PREPARING -> READY or SKIPPED, and only the recorder moves to ROLLING or CLOSED.
+    private static final int NEXT_SEGMENT_NOT_STARTED = 0; // init() has not run: nothing is prepared
+    private static final int NEXT_SEGMENT_IDLE = 1;        // nothing is prepared: the conductor may prepare it
+    private static final int NEXT_SEGMENT_PREPARING = 2;   // the conductor is creating the next segment file
+    private static final int NEXT_SEGMENT_READY = 3;       // nextSegmentFileChannel is the next segment file
+    private static final int NEXT_SEGMENT_SKIPPED = 4;     // the conductor did not prepare it: the recorder will
+    private static final int NEXT_SEGMENT_ROLLING = 5;     // the recorder is rolling over to the next segment
+    private static final int NEXT_SEGMENT_CLOSED = 6;      // the writer is closed: nothing more is prepared
+
     private final long recordingId;
     private final int segmentLength;
     private final boolean forceWrites;
@@ -66,9 +85,17 @@ final class RecordingWriter implements BlockHandler, AutoCloseable
 
     private final ArchiveConductor.Recorder recorder;
 
+    private final AtomicInteger nextSegmentState = new AtomicInteger(NEXT_SEGMENT_NOT_STARTED);
+    private final AtomicReference<FileChannel> retiredSegmentFileChannel = new AtomicReference<>();
+
+    // Written by the recorder before it moves nextSegmentState to IDLE; read by the conductor while PREPARING.
     private long segmentBasePosition;
     private int segmentOffset;
     private FileChannel recordingFileChannel;
+
+    // Written by the conductor before it moves nextSegmentState to READY; read by the recorder after that.
+    private File nextSegmentFile;
+    private FileChannel nextSegmentFileChannel;
 
     private boolean isClosed = false;
 
@@ -176,7 +203,9 @@ final class RecordingWriter implements BlockHandler, AutoCloseable
         if (!isClosed)
         {
             isClosed = true;
+            discardNextSegmentFile();
             CloseHelper.close(countedErrorHandler, recordingFileChannel);
+            CloseHelper.close(countedErrorHandler, retiredSegmentFileChannel.getAndSet(null));
         }
     }
 
@@ -193,6 +222,57 @@ final class RecordingWriter implements BlockHandler, AutoCloseable
         {
             recordingFileChannel.position(segmentOffset);
         }
+
+        nextSegmentState.compareAndSet(NEXT_SEGMENT_NOT_STARTED, NEXT_SEGMENT_IDLE);
+    }
+
+    /**
+     * Close the segment file the recorder has left, and create the next segment file ahead of the recorder. Called by
+     * the conductor, which can be on another thread than the recorder.
+     * <p>
+     * A next segment file which already exists is not touched: the recorder will find it at the roll-over and fail
+     * the recording, as it did before the conductor prepared segment files.
+     *
+     * @return the amount of work done.
+     */
+    int manageSegmentFiles()
+    {
+        int workCount = 0;
+
+        if (null != retiredSegmentFileChannel.get())
+        {
+            CloseHelper.close(countedErrorHandler, retiredSegmentFileChannel.getAndSet(null));
+            workCount++;
+        }
+
+        if (NEXT_SEGMENT_IDLE == nextSegmentState.get() &&
+            nextSegmentState.compareAndSet(NEXT_SEGMENT_IDLE, NEXT_SEGMENT_PREPARING))
+        {
+            int state = NEXT_SEGMENT_SKIPPED;
+            try
+            {
+                final File file = new File(
+                    archiveDir, Archive.segmentFileName(recordingId, segmentBasePosition + segmentLength));
+                if (!file.exists())
+                {
+                    final FileChannel channel = createNextSegmentFile(file);
+                    if (null != channel)
+                    {
+                        nextSegmentFile = file;
+                        nextSegmentFileChannel = channel;
+                        state = NEXT_SEGMENT_READY;
+                    }
+                }
+            }
+            finally
+            {
+                nextSegmentState.set(state);
+            }
+
+            workCount++;
+        }
+
+        return workCount;
     }
 
     private void computeChecksum(final Checksum checksum, final UnsafeBuffer buffer, final int length)
@@ -231,19 +311,146 @@ final class RecordingWriter implements BlockHandler, AutoCloseable
         }
     }
 
+    private FileChannel createNextSegmentFile(final File segmentFile)
+    {
+        RandomAccessFile recordingFile = null;
+        try
+        {
+            recordingFile = new RandomAccessFile(segmentFile, "rw");
+            recordingFile.setLength(segmentLength);
+            if (forceWrites && null != archiveDirChannel)
+            {
+                archiveDirChannel.force(forceMetadata);
+            }
+
+            return recordingFile.getChannel();
+        }
+        catch (final IOException ex)
+        {
+            // leave no file behind, so that the recorder can create it at the roll-over
+            CloseHelper.quietClose(recordingFile);
+            //noinspection ResultOfMethodCallIgnored
+            segmentFile.delete();
+            reportWarning("failed to create next segment file ahead of the recorder: " + segmentFile + " - " + ex);
+
+            return null;
+        }
+    }
+
     private void onFileRollOver()
     {
-        CloseHelper.close(recordingFileChannel);
-        segmentOffset = 0;
-        segmentBasePosition += segmentLength;
-
-        final File file = new File(archiveDir, Archive.segmentFileName(recordingId, segmentBasePosition));
-        if (file.exists())
+        final int state = acquireNextSegmentFile();
+        try
         {
-            throw new ArchiveException("segment file already exists: " + file);
-        }
+            final long nextSegmentBasePosition = segmentBasePosition + segmentLength;
+            if (NEXT_SEGMENT_READY == state)
+            {
+                final FileChannel previousSegmentFileChannel = recordingFileChannel;
+                recordingFileChannel = nextSegmentFileChannel;
+                nextSegmentFileChannel = null;
+                nextSegmentFile = null;
+                segmentOffset = 0;
+                segmentBasePosition = nextSegmentBasePosition;
 
-        openRecordingSegmentFile(file);
+                if (!retiredSegmentFileChannel.compareAndSet(null, previousSegmentFileChannel))
+                {
+                    // the conductor has not closed the previous one yet
+                    CloseHelper.close(previousSegmentFileChannel);
+                }
+            }
+            else
+            {
+                CloseHelper.close(recordingFileChannel);
+                segmentOffset = 0;
+                segmentBasePosition = nextSegmentBasePosition;
+
+                final File file = new File(archiveDir, Archive.segmentFileName(recordingId, segmentBasePosition));
+                if (file.exists())
+                {
+                    throw new ArchiveException("segment file already exists: " + file);
+                }
+
+                openRecordingSegmentFile(file);
+            }
+        }
+        finally
+        {
+            // a failed roll-over closes the writer, which has moved the state to CLOSED
+            nextSegmentState.compareAndSet(NEXT_SEGMENT_ROLLING, NEXT_SEGMENT_IDLE);
+        }
+    }
+
+    /**
+     * Take the next segment file for a roll-over: wait while the conductor is creating it, which takes as long as the
+     * recorder creating it would.
+     *
+     * @return the state taken: READY when the conductor prepared the next segment file.
+     */
+    private int acquireNextSegmentFile()
+    {
+        while (true)
+        {
+            final int state = nextSegmentState.get();
+            if (NEXT_SEGMENT_PREPARING == state)
+            {
+                Thread.onSpinWait();
+            }
+            else if (NEXT_SEGMENT_READY == state || NEXT_SEGMENT_IDLE == state || NEXT_SEGMENT_SKIPPED == state)
+            {
+                if (nextSegmentState.compareAndSet(state, NEXT_SEGMENT_ROLLING))
+                {
+                    return state;
+                }
+            }
+            else
+            {
+                throw new IllegalStateException("unexpected next segment state at roll-over: " + state);
+            }
+        }
+    }
+
+    /**
+     * Stop the conductor preparing segment files, and delete a prepared one: the recording never reached it.
+     */
+    private void discardNextSegmentFile()
+    {
+        while (true)
+        {
+            final int state = nextSegmentState.get();
+            if (NEXT_SEGMENT_PREPARING == state)
+            {
+                Thread.onSpinWait();
+            }
+            else if (NEXT_SEGMENT_CLOSED == state)
+            {
+                return;
+            }
+            else if (nextSegmentState.compareAndSet(state, NEXT_SEGMENT_CLOSED))
+            {
+                if (NEXT_SEGMENT_READY == state)
+                {
+                    final File file = nextSegmentFile;
+                    CloseHelper.close(countedErrorHandler, nextSegmentFileChannel);
+                    nextSegmentFileChannel = null;
+                    nextSegmentFile = null;
+
+                    if (!file.delete() && file.exists())
+                    {
+                        reportWarning("failed to delete unused next segment file: " + file);
+                    }
+                }
+
+                return;
+            }
+        }
+    }
+
+    private void reportWarning(final String message)
+    {
+        if (null != countedErrorHandler)
+        {
+            countedErrorHandler.onError(new ArchiveEvent(message));
+        }
     }
 
     private void checkErrorType(final IOException ex, final int writeLength)

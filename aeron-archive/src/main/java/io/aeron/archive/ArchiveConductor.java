@@ -393,6 +393,7 @@ abstract class ArchiveConductor
         workCount += invokeAeronInvoker();
         workCount += invokeDriverConductor();
         workCount += runTasks(taskQueue);
+        workCount += manageRecordingSegmentFiles();
 
         return workCount + super.doWork();
     }
@@ -2727,6 +2728,27 @@ abstract class ArchiveConductor
         }
 
         return 0;
+    }
+
+    /**
+     * Close the segment files the recorder has left and create the next ones ahead of it, so that a roll-over does no
+     * file system metadata work on the recorder thread. The deletions of segments run after this, as sessions.
+     *
+     * @return the amount of work done.
+     */
+    private int manageRecordingSegmentFiles()
+    {
+        int workCount = 0;
+
+        if (!recordingSessionByIdMap.isEmpty())
+        {
+            for (final RecordingSession session : recordingSessionByIdMap.values())
+            {
+                workCount += session.manageSegmentFiles();
+            }
+        }
+
+        return workCount;
     }
 
     abstract static class Recorder extends SessionWorker<RecordingSession>

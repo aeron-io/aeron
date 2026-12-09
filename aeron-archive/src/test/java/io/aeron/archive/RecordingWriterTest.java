@@ -28,9 +28,12 @@ import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static io.aeron.archive.Archive.segmentFileName;
 import static io.aeron.archive.checksum.Checksums.crc32;
@@ -394,6 +397,184 @@ class RecordingWriterTest
         assertEquals(termId, frameTermId(fileBuffer, 0));
         assertEquals(length, frameLength(fileBuffer, 0));
         assertEquals(sessionId, frameSessionId(fileBuffer, 0));
+    }
+
+    @Test
+    void conductorShouldNotPrepareTheNextSegmentFileBeforeInit()
+    {
+        final RecordingWriter recordingWriter = new RecordingWriter(
+            1, 0, SEGMENT_LENGTH, mockImage(0L), new Context().archiveDir(archiveDir), null);
+
+        assertEquals(0, recordingWriter.manageSegmentFiles());
+        assertFalse(segmentFile(1, SEGMENT_LENGTH).exists());
+
+        recordingWriter.close();
+    }
+
+    @Test
+    void rollOverShouldTakeTheSegmentFilePreparedByTheConductor() throws IOException
+    {
+        final RecordingWriter recordingWriter = new RecordingWriter(
+            13,
+            0,
+            SEGMENT_LENGTH,
+            mockImage(0L),
+            new Context().archiveDir(archiveDir).nanoClock(SystemNanoClock.INSTANCE),
+            mock(ArchiveConductor.Recorder.class));
+        recordingWriter.init();
+
+        assertEquals(1, recordingWriter.manageSegmentFiles());
+        final File secondSegmentFile = segmentFile(13, SEGMENT_LENGTH);
+        assertTrue(secondSegmentFile.exists());
+        assertEquals(SEGMENT_LENGTH, secondSegmentFile.length());
+        assertEquals(0, recordingWriter.manageSegmentFiles());
+
+        final UnsafeBuffer frame = dataFrame(1024, (byte)13);
+        for (int i = 0; i < SEGMENT_LENGTH / 1024; i++)
+        {
+            recordingWriter.onBlock(frame, 0, 1024, -1, -1);
+        }
+        assertEquals(SEGMENT_LENGTH, recordingWriter.position());
+
+        // closes the segment file the recorder left and prepares the one after the current
+        assertEquals(2, recordingWriter.manageSegmentFiles());
+        final File thirdSegmentFile = segmentFile(13, 2L * SEGMENT_LENGTH);
+        assertTrue(thirdSegmentFile.exists());
+
+        recordingWriter.onBlock(dataFrame(192, (byte)22), 0, 192, -1, -1);
+        recordingWriter.close();
+
+        assertFalse(thirdSegmentFile.exists());
+        final UnsafeBuffer fileBuffer = new UnsafeBuffer(readAllBytes(secondSegmentFile.toPath()));
+        assertEquals(HDR_TYPE_DATA, frameType(fileBuffer, 0));
+        assertEquals(192, frameLength(fileBuffer, 0));
+        assertEquals(22, fileBuffer.getByte(HEADER_LENGTH));
+        assertEquals(0, frameLength(fileBuffer, 192));
+    }
+
+    @Test
+    void closeShouldDeleteThePreparedSegmentFileTheRecordingNeverReached() throws IOException
+    {
+        final RecordingWriter recordingWriter = new RecordingWriter(
+            1, 0, SEGMENT_LENGTH, mockImage(0L), new Context().archiveDir(archiveDir), null);
+        recordingWriter.init();
+        assertEquals(1, recordingWriter.manageSegmentFiles());
+        assertTrue(segmentFile(1, SEGMENT_LENGTH).exists());
+
+        recordingWriter.close();
+
+        assertTrue(segmentFile(1, 0).exists());
+        assertFalse(segmentFile(1, SEGMENT_LENGTH).exists());
+        assertEquals(0, recordingWriter.manageSegmentFiles());
+        assertFalse(segmentFile(1, SEGMENT_LENGTH).exists());
+    }
+
+    @Test
+    void rollOverShouldFailAsBeforeWhenTheNextSegmentFileAlreadyExists() throws IOException
+    {
+        final File secondSegmentFile = segmentFile(13, SEGMENT_LENGTH);
+        assertTrue(secondSegmentFile.createNewFile());
+        final RecordingWriter recordingWriter = new RecordingWriter(
+            13,
+            0,
+            SEGMENT_LENGTH,
+            mockImage(0L),
+            new Context().archiveDir(archiveDir).nanoClock(SystemNanoClock.INSTANCE),
+            mock(ArchiveConductor.Recorder.class));
+        recordingWriter.init();
+
+        assertEquals(1, recordingWriter.manageSegmentFiles());
+        assertEquals(0, secondSegmentFile.length());
+
+        final UnsafeBuffer frame = dataFrame(1024, (byte)13);
+        for (int i = 0; i < SEGMENT_LENGTH / 1024 - 1; i++)
+        {
+            recordingWriter.onBlock(frame, 0, 1024, -1, -1);
+        }
+
+        final ArchiveException exception = assertThrows(
+            ArchiveException.class, () -> recordingWriter.onBlock(frame, 0, 1024, -1, -1));
+        assertEquals("ERROR - segment file already exists: " + secondSegmentFile, exception.getMessage());
+        assertEquals(0, secondSegmentFile.length());
+    }
+
+    @Test
+    @Timeout(value = 60, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void rollOversShouldWriteEverySegmentWhileTheConductorManagesSegmentFilesOnItsOwnThread() throws Exception
+    {
+        final int segmentCount = 64;
+        final int frameSize = 1024;
+        final RecordingWriter recordingWriter = new RecordingWriter(
+            7,
+            0,
+            SEGMENT_LENGTH,
+            mockImage(0L),
+            new Context().archiveDir(archiveDir).nanoClock(SystemNanoClock.INSTANCE),
+            mock(ArchiveConductor.Recorder.class));
+        recordingWriter.init();
+
+        final AtomicBoolean isRunning = new AtomicBoolean(true);
+        final AtomicReference<Throwable> conductorError = new AtomicReference<>();
+        final Thread conductor = new Thread(() ->
+        {
+            try
+            {
+                while (isRunning.get())
+                {
+                    recordingWriter.manageSegmentFiles();
+                }
+            }
+            catch (final Throwable ex)
+            {
+                conductorError.set(ex);
+            }
+        });
+        conductor.start();
+
+        try
+        {
+            for (int segment = 0; segment <= segmentCount; segment++)
+            {
+                final UnsafeBuffer frame = dataFrame(frameSize, (byte)segment);
+                final int frameCount = segment < segmentCount ? SEGMENT_LENGTH / frameSize : 1;
+                for (int i = 0; i < frameCount; i++)
+                {
+                    recordingWriter.onBlock(frame, 0, frameSize, -1, -1);
+                }
+            }
+        }
+        finally
+        {
+            isRunning.set(false);
+            conductor.join();
+            recordingWriter.close();
+        }
+
+        assertNull(conductorError.get());
+        assertEquals((long)segmentCount * SEGMENT_LENGTH + frameSize, recordingWriter.position());
+        for (int segment = 0; segment <= segmentCount; segment++)
+        {
+            final File file = segmentFile(7, (long)segment * SEGMENT_LENGTH);
+            final UnsafeBuffer fileBuffer = new UnsafeBuffer(readAllBytes(file.toPath()));
+            assertEquals(SEGMENT_LENGTH, fileBuffer.capacity(), file.getName());
+
+            final int lastFrameOffset = segment < segmentCount ? SEGMENT_LENGTH - frameSize : 0;
+            assertEquals(frameSize, frameLength(fileBuffer, 0), file.getName());
+            assertEquals((byte)segment, fileBuffer.getByte(HEADER_LENGTH), file.getName());
+            assertEquals(frameSize, frameLength(fileBuffer, lastFrameOffset), file.getName());
+            assertEquals((byte)segment, fileBuffer.getByte(lastFrameOffset + HEADER_LENGTH), file.getName());
+        }
+        assertFalse(segmentFile(7, (segmentCount + 1L) * SEGMENT_LENGTH).exists());
+    }
+
+    private static UnsafeBuffer dataFrame(final int length, final byte value)
+    {
+        final UnsafeBuffer termBuffer = new UnsafeBuffer(allocate(length));
+        frameType(termBuffer, 0, HDR_TYPE_DATA);
+        frameLengthOrdered(termBuffer, 0, length);
+        termBuffer.setMemory(HEADER_LENGTH, length - HEADER_LENGTH, value);
+
+        return termBuffer;
     }
 
     private Image mockImage(final long joinPosition)

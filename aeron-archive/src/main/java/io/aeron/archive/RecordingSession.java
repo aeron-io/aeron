@@ -193,6 +193,16 @@ class RecordingSession implements Session
         return isAutoStop;
     }
 
+    /**
+     * Close and create the segment files of this recording ahead of the recorder. Called by the conductor.
+     *
+     * @return the amount of work done.
+     */
+    int manageSegmentFiles()
+    {
+        return recordingWriter.manageSegmentFiles();
+    }
+
     void sendPendingError()
     {
         if (null != errorMessage)

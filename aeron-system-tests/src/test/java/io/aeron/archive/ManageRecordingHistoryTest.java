@@ -181,7 +181,10 @@ class ManageRecordingHistoryTest
 
             final File archiveDir = archive.context().archiveDir();
             final String fileNamePrefix = recordingId + "-";
-            final String[] recordingFiles = archiveDir.list((dir, name) -> name.startsWith(fileNamePrefix));
+            // the conductor creates the next segment file of a live recording ahead of the recorder
+            final long recordedPosition = publication.position();
+            final String[] recordingFiles = archiveDir.list((dir, name) ->
+                name.startsWith(fileNamePrefix) && Catalog.parseSegmentFilePosition(name) <= recordedPosition);
             assertThat(recordingFiles, arrayWithSize(6));
 
             final long segmentFileBasePosition = segmentFileBasePosition(
