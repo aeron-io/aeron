@@ -32,7 +32,6 @@ import org.agrona.concurrent.*;
 import org.agrona.concurrent.status.CountersReader;
 import org.agrona.console.ContinueBarrier;
 
-import java.io.File;
 import java.util.concurrent.TimeUnit;
 
 import static io.aeron.archive.Archive.Configuration.ARCHIVE_DIR_DEFAULT;
@@ -123,16 +122,18 @@ public class EmbeddedReplayThroughput extends EmbeddedReplayThroughputRhsPadding
 
     EmbeddedReplayThroughput()
     {
-        final String archiveDirName = Archive.Configuration.archiveDirName();
-        final File archiveDir = ARCHIVE_DIR_DEFAULT.equals(archiveDirName) ?
-            Samples.createTempDir() : new File(archiveDirName);
+        final MediaDriver.Context mediaDriverContext = new MediaDriver.Context()
+            .dirDeleteOnStart(true);
 
-        archivingMediaDriver = ArchivingMediaDriver.launch(
-            new MediaDriver.Context()
-                .dirDeleteOnStart(true),
-            new Archive.Context()
-                .archiveDir(archiveDir)
-                .recordingEventsEnabled(false));
+        final Archive.Context archiveContext = new Archive.Context()
+            .recordingEventsEnabled(false);
+
+        if (ARCHIVE_DIR_DEFAULT.equals(archiveContext.archiveDirectoryName()))
+        {
+            archiveContext.archiveDir(Samples.createTempDir());
+        }
+
+        archivingMediaDriver = ArchivingMediaDriver.launch(mediaDriverContext, archiveContext);
 
         aeron = Aeron.connect();
 

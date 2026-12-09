@@ -51,6 +51,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 import static io.aeron.Aeron.NULL_VALUE;
@@ -302,6 +303,7 @@ class ArchiveContextTest
     {
         System.clearProperty(MARK_FILE_DIR_PROP_NAME);
         assertNull(Archive.Configuration.markFileDir());
+        assertNull(Archive.Configuration.markFileDir(new Properties()));
     }
 
     @ParameterizedTest
@@ -309,9 +311,12 @@ class ArchiveContextTest
     void configurationMarkFileDirReturnsValueSet(final String markFileDir)
     {
         System.setProperty(MARK_FILE_DIR_PROP_NAME, markFileDir);
+        final Properties properties = new Properties();
+        properties.setProperty(MARK_FILE_DIR_PROP_NAME, markFileDir);
         try
         {
             assertEquals(markFileDir, Archive.Configuration.markFileDir());
+            assertEquals(markFileDir, Archive.Configuration.markFileDir(properties));
         }
         finally
         {
@@ -682,6 +687,7 @@ class ArchiveContextTest
     {
         System.clearProperty(CONTROL_CHANNEL_ENABLED_PROP_NAME);
         assertTrue(Archive.Configuration.controlChannelEnabled());
+        assertTrue(Archive.Configuration.controlChannelEnabled(new Properties()));
     }
 
     @ParameterizedTest
@@ -689,9 +695,12 @@ class ArchiveContextTest
     void controlChannelEnabledReturnsTrueWhenPropertyIsNotSet(final String propValue, final boolean expected)
     {
         System.setProperty(CONTROL_CHANNEL_ENABLED_PROP_NAME, propValue);
+        final Properties properties = new Properties();
+        properties.setProperty(CONTROL_CHANNEL_ENABLED_PROP_NAME, propValue);
         try
         {
             assertEquals(expected, Archive.Configuration.controlChannelEnabled());
+            assertEquals(expected, Archive.Configuration.controlChannelEnabled(properties));
         }
         finally
         {

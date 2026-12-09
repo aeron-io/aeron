@@ -183,9 +183,9 @@ class RecordingReplicatorTest
 
         try (AeronArchive aeronArchive = AeronArchive.connect(new AeronArchive.Context()
             .aeronDirectoryName(dstMediaDriver.aeronDirectoryName())
-            .controlRequestChannel(AeronArchive.Configuration.localControlChannel())
-            .controlRequestStreamId(AeronArchive.Configuration.localControlStreamId())
-            .controlResponseChannel(AeronArchive.Configuration.localControlChannel())
+            .controlRequestChannel(dstArchive.context().localControlChannel())
+            .controlRequestStreamId(dstArchive.context().localControlStreamId())
+            .controlResponseChannel(dstArchive.context().localControlChannel())
             .recordingSignalConsumer(new RecordingSignalCapture())))
         {
             final RecordingReplicator recordingReplicator = new RecordingReplicator(

@@ -139,7 +139,7 @@ class SenderTest
         final PublicationParams params = new PublicationParams();
         params.entityTag = 101;
         params.mtuLength = MAX_FRAME_LENGTH;
-        params.lingerTimeoutNs = Configuration.publicationLingerTimeoutNs();
+        params.lingerTimeoutNs = ctx.publicationLingerTimeoutNs();
         params.signalEos = true;
 
         publication = new NetworkPublication(
@@ -148,7 +148,7 @@ class SenderTest
             params,
             mockSendChannelEndpoint,
             rawLog,
-            Configuration.producerWindowLength(TERM_BUFFER_LENGTH, Configuration.publicationTermWindowLength()),
+            Configuration.producerWindowLength(TERM_BUFFER_LENGTH, ctx.publicationTermWindowLength()),
             new AtomicLongPosition(),
             new AtomicLongPosition(),
             new AtomicLongPosition(),

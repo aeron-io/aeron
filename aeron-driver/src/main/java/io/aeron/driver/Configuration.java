@@ -1048,16 +1048,28 @@ public final class Configuration
     /**
      * Property name for default retransmit receiver window multiple used by the unicast flow control strategy.
      */
-    @Config(defaultType = DefaultType.INT, defaultInt = 16)
+    @Config
     public static final String UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME =
         "aeron.unicast.flow.control.rrwm";
 
     /**
+     * Default value for retransmit receiver window multiple used by the unicast flow control strategy.
+     */
+    @Config
+    public static final int UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT = 16;
+
+    /**
      * Property name for default retransmit receiver window multiple used by multicast flow control strategies.
      */
-    @Config(defaultType = DefaultType.INT, defaultInt = 4)
+    @Config
     public static final String MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME =
         "aeron.multicast.flow.control.rrwm";
+
+    /**
+     * Default value for retransmit receiver window multiple used by multicast flow control strategies.
+     */
+    @Config
+    public static final int MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT = 4;
 
     /**
      * Property name for resolver name of the Media Driver used in name resolution.
@@ -2162,7 +2174,8 @@ public final class Configuration
      */
     public static int unicastFlowControlRetransmitReceiverWindowMultiple(final Properties properties)
     {
-        return getInteger(properties, UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME, 16);
+        return getInteger(properties, UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME,
+            UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT);
     }
 
     /**
@@ -2185,7 +2198,8 @@ public final class Configuration
      */
     public static int multicastFlowControlRetransmitReceiverWindowMultiple(final Properties properties)
     {
-        return getInteger(properties, MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME, 4);
+        return getInteger(properties, MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_PROP_NAME,
+            MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT);
     }
 
     /**

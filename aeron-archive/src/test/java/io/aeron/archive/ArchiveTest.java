@@ -1319,7 +1319,7 @@ class ArchiveTest
             Aeron aeron = Aeron.connect(new Aeron.Context().aeronDirectoryName(driver.aeronDirectoryName())))
         {
             final AeronArchive.Context aeronArchiveCtx = new AeronArchive.Context()
-                .controlRequestChannel(AeronArchive.Configuration.localControlChannel())
+                .controlRequestChannel(archive.context().localControlChannel())
                 .controlRequestStreamId(archive.context().localControlStreamId())
                 .controlResponseChannel("aeron:ipc?term-length=64k|control-mode=response")
                 .errorHandler(null)
@@ -1395,7 +1395,7 @@ class ArchiveTest
             Aeron aeron = Aeron.connect(new Aeron.Context().aeronDirectoryName(driver.aeronDirectoryName())))
         {
             final AeronArchive.Context aeronArchiveCtx = new AeronArchive.Context()
-                .controlRequestChannel(AeronArchive.Configuration.localControlChannel())
+                .controlRequestChannel(archive.context().localControlChannel())
                 .controlRequestStreamId(archive.context().localControlStreamId())
                 .controlResponseChannel("aeron:ipc?term-length=64k|control-mode=response")
                 .errorHandler(null)
@@ -1502,7 +1502,7 @@ class ArchiveTest
                 .maxConcurrentRecordings(maxConcurrentRecordings));
             Aeron aeron = Aeron.connect(new Aeron.Context().aeronDirectoryName(driver.aeronDirectoryName()));
             AeronArchive aeronArchive = AeronArchive.connect(new AeronArchive.Context()
-                .controlRequestChannel(AeronArchive.Configuration.localControlChannel())
+                .controlRequestChannel(archive.context().localControlChannel())
                 .controlRequestStreamId(archive.context().localControlStreamId())
                 .controlResponseChannel("aeron:ipc?term-length=64k|control-mode=response")
                 .errorHandler(null)

@@ -17,7 +17,6 @@ package io.aeron.archive;
 
 import io.aeron.Aeron;
 import io.aeron.CommonContext;
-import io.aeron.archive.client.AeronArchive;
 import io.aeron.archive.client.ArchiveException;
 import io.aeron.archive.codecs.mark.MarkFileHeaderDecoder;
 import io.aeron.archive.codecs.mark.MarkFileHeaderEncoder;
@@ -637,7 +636,6 @@ class ArchiveMarkFileTest
             .recordingEventsStreamId(85858585)
             .archiveId(46238467823468L)
             .controlChannel("aeron:udp?endpoint=localhost:55555|alias=control")
-            .localControlChannel(AeronArchive.Configuration.localControlChannel())
             .recordingEventsChannel("aeron:udp?endpoint=localhost:0")
             .epochClock(epochClock);
 

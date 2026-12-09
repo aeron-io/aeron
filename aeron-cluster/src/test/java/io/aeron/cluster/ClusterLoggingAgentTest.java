@@ -103,14 +103,6 @@ public class ClusterLoggingAgentTest
             .aeronDirectoryName(CommonContext.generateRandomDirName())
             .threadingMode(ThreadingMode.SHARED);
 
-        final AeronArchive.Context aeronArchiveContext = new AeronArchive.Context()
-            .aeronDirectoryName(mediaDriverCtx.aeronDirectoryName())
-            .controlRequestChannel("aeron:ipc?term-length=64k")
-            .controlRequestStreamId(AeronArchive.Configuration.localControlStreamId())
-            .controlResponseChannel("aeron:ipc?term-length=64k")
-            .controlResponseStreamId(AeronArchive.Configuration.localControlStreamId() + 1)
-            .controlResponseStreamId(101);
-
         final Archive.Context archiveCtx = TestContexts.localhostArchive()
             .aeronDirectoryName(mediaDriverCtx.aeronDirectoryName())
             .errorHandler(Tests::onError)
@@ -118,6 +110,14 @@ public class ClusterLoggingAgentTest
             .deleteArchiveOnStart(true)
             .recordingEventsEnabled(false)
             .threadingMode(ArchiveThreadingMode.SHARED);
+
+        final AeronArchive.Context aeronArchiveContext = new AeronArchive.Context()
+            .aeronDirectoryName(mediaDriverCtx.aeronDirectoryName())
+            .controlRequestChannel(archiveCtx.localControlChannel())
+            .controlRequestStreamId(archiveCtx.controlStreamId())
+            .controlResponseChannel(archiveCtx.localControlChannel())
+            .controlResponseStreamId(archiveCtx.controlStreamId() + 1)
+            .controlResponseStreamId(101);
 
         final ConsensusModule.Context consensusModuleCtx = new ConsensusModule.Context()
             .aeronDirectoryName(mediaDriverCtx.aeronDirectoryName())

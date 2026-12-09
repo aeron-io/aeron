@@ -32,7 +32,6 @@ import org.agrona.concurrent.YieldingIdleStrategy;
 import org.agrona.concurrent.status.CountersReader;
 import org.agrona.console.ContinueBarrier;
 
-import java.io.File;
 import java.util.concurrent.TimeUnit;
 
 import static io.aeron.archive.Archive.Configuration.ARCHIVE_DIR_DEFAULT;
@@ -87,17 +86,19 @@ public class EmbeddedRecordingThroughput implements AutoCloseable
 
     EmbeddedRecordingThroughput()
     {
-        final String archiveDirName = Archive.Configuration.archiveDirName();
-        final File archiveDir = ARCHIVE_DIR_DEFAULT.equals(archiveDirName) ?
-            Samples.createTempDir() : new File(archiveDirName);
+        final MediaDriver.Context mediaDriverContext = new MediaDriver.Context()
+            .spiesSimulateConnection(true)
+            .dirDeleteOnStart(true);
 
-        archivingMediaDriver = ArchivingMediaDriver.launch(
-            new MediaDriver.Context()
-                .spiesSimulateConnection(true)
-                .dirDeleteOnStart(true),
-            new Archive.Context()
-                .recordingEventsEnabled(false)
-                .archiveDir(archiveDir));
+        final Archive.Context archiveContext = new Archive.Context()
+            .recordingEventsEnabled(false);
+
+        if (ARCHIVE_DIR_DEFAULT.equals(archiveContext.archiveDirectoryName()))
+        {
+            archiveContext.archiveDir(Samples.createTempDir());
+        }
+
+        archivingMediaDriver = ArchivingMediaDriver.launch(mediaDriverContext, archiveContext);
 
         aeron = Aeron.connect();
 

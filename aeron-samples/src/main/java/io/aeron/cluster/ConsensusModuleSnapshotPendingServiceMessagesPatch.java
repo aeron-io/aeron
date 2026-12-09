@@ -32,6 +32,7 @@ import org.agrona.ExpandableArrayBuffer;
 import org.agrona.concurrent.status.CountersReader;
 
 import java.io.File;
+import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 import static io.aeron.Aeron.NULL_VALUE;
@@ -59,12 +60,25 @@ public class ConsensusModuleSnapshotPendingServiceMessagesPatch
 
     /**
      * Create new patch instance this default Archive values initialized to
-     * {@link AeronArchive.Configuration#localControlChannel()} and
-     * {@link AeronArchive.Configuration#localControlStreamId()}.
+     * {@link AeronArchive.Configuration#localControlChannel(Properties)} and
+     * {@link AeronArchive.Configuration#localControlStreamId(Properties)}.
      */
     public ConsensusModuleSnapshotPendingServiceMessagesPatch()
     {
-        this(AeronArchive.Configuration.localControlChannel(), AeronArchive.Configuration.localControlStreamId());
+        this(System.getProperties());
+    }
+
+    /**
+     * Create new patch instance this default Archive values initialized to
+     * {@link AeronArchive.Configuration#localControlChannel(Properties)} and
+     * {@link AeronArchive.Configuration#localControlStreamId(Properties)}.
+     *
+     * @param properties to read the configuration from.
+     */
+    public ConsensusModuleSnapshotPendingServiceMessagesPatch(final Properties properties)
+    {
+        this(AeronArchive.Configuration.localControlChannel(properties),
+            AeronArchive.Configuration.localControlStreamId(properties));
     }
 
     ConsensusModuleSnapshotPendingServiceMessagesPatch(

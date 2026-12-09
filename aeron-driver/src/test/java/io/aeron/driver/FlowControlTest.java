@@ -97,7 +97,7 @@ class FlowControlTest
             UdpChannel.parse(uri),
             context.multicastFlowControlRetransmitReceiverWindowMultiple()
         );
-        final int defaultRrwm = Configuration.multicastFlowControlRetransmitReceiverWindowMultiple();
+        final int defaultRrwm = Configuration.MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT;
         assertEquals(defaultRrwm, rrwm);
     }
 
@@ -136,7 +136,7 @@ class FlowControlTest
     @MethodSource("multicastFlowControlStrategies")
     void usesDefaultMulticastRetransmitReceiverWindowMultipleWhenNotSet(final FlowControl flowControl, final String uri)
     {
-        final int expectedRrwm = Configuration.multicastFlowControlRetransmitReceiverWindowMultiple();
+        final int expectedRrwm = Configuration.MULTICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT;
         final CountersManager countersManager = Tests.newCountersManager(COUNTERS_BUFFER_LENGTH);
 
         try (MockedStatic<FlowControl> mockedFlowControl = mockStatic(FlowControl.class))
@@ -227,7 +227,7 @@ class FlowControlTest
     void usesDefaultUnicastRetransmitReceiverWindowMultipleWhenNotSetInContext()
     {
         final String uri = "aeron:udp?endpoint=localhost:0";
-        final int expectedRrwm = Configuration.unicastFlowControlRetransmitReceiverWindowMultiple();
+        final int expectedRrwm = Configuration.UNICAST_FLOW_CONTROL_RETRANSMIT_RECEIVER_WINDOW_MULTIPLE_DEFAULT;
         final CountersManager countersManager = Tests.newCountersManager(COUNTERS_BUFFER_LENGTH);
 
         try (MockedStatic<FlowControl> mockedFlowControl = mockStatic(FlowControl.class))

@@ -105,7 +105,7 @@ class DriverNameResolverTest
         when(mediaDriverCtx.driverConductorProxy()).thenReturn(driverConductorProxy);
         when(mediaDriverCtx.countedErrorHandler()).thenReturn(countedErrorHandler);
         when(mediaDriverCtx.nameResolver()).thenReturn(delegateResolver);
-        when(mediaDriverCtx.mtuLength()).thenReturn(Configuration.mtuLength());
+        when(mediaDriverCtx.mtuLength()).thenReturn(Configuration.MTU_LENGTH_DEFAULT);
         when(mediaDriverCtx.systemCounters()).thenReturn(systemCounters);
         when(mediaDriverCtx.resolverName()).thenReturn(LOCAL_RESOLVER_NAME);
         when(mediaDriverCtx.resolverInterface()).thenReturn("0.0.0.0:0");

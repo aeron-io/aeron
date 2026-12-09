@@ -84,7 +84,7 @@ class ArchiveSystemTest
     }
 
     private static final String CONTROL_RESPONSE_URI = CommonContext.IPC_CHANNEL;
-    private static final int CONTROL_RESPONSE_STREAM_ID = AeronArchive.Configuration.controlResponseStreamId();
+    private static final int CONTROL_RESPONSE_STREAM_ID = AeronArchive.Configuration.CONTROL_RESPONSE_STREAM_ID_DEFAULT;
     private static final String REPLAY_URI = CommonContext.IPC_CHANNEL;
     private static final int MESSAGE_COUNT = 5000;
     private static final int SYNC_LEVEL = 0;

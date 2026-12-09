@@ -21,6 +21,8 @@ import io.aeron.cluster.codecs.SessionConnectRequestDecoder;
 import io.aeron.security.AuthorisationService;
 import org.junit.jupiter.api.Test;
 
+import java.util.Properties;
+
 import static java.util.Objects.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,27 +34,42 @@ public class ConsensusModuleConfigurationTest
     {
         final String denyAll = "DENY_ALL";
         System.setProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME, denyAll);
+        final Properties properties = new Properties();
+        properties.setProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME, denyAll);
         try
         {
             final AuthorisationService authorisationService =
                 requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
+            final AuthorisationService authorisationService2 =
+                requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier(properties)).get();
 
             assertFalse(authorisationService.isAuthorised(
                 MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
             assertFalse(authorisationService.isAuthorised(
                 MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
+            assertFalse(authorisationService2.isAuthorised(
+                MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
+            assertFalse(authorisationService2.isAuthorised(
+                MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
         }
         finally
         {
             System.clearProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME);
+            properties.remove(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME);
         }
 
         final AuthorisationService authorisationService =
+            requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
+        final AuthorisationService authorisationService2 =
             requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
 
         assertTrue(authorisationService.isAuthorised(
             MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
         assertFalse(authorisationService.isAuthorised(
+            MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
+        assertTrue(authorisationService2.isAuthorised(
+            MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
+        assertFalse(authorisationService2.isAuthorised(
             MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
     }
 
@@ -61,27 +78,42 @@ public class ConsensusModuleConfigurationTest
     {
         final String denyAll = "ALLOW_ALL";
         System.setProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME, denyAll);
+        final Properties properties = new Properties();
+        properties.setProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME, denyAll);
         try
         {
             final AuthorisationService authorisationService =
                 requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
+            final AuthorisationService authorisationService2 =
+                requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier(properties)).get();
 
             assertTrue(authorisationService.isAuthorised(
                 MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
             assertTrue(authorisationService.isAuthorised(
                 MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
+            assertTrue(authorisationService2.isAuthorised(
+                MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
+            assertTrue(authorisationService2.isAuthorised(
+                MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
         }
         finally
         {
             System.clearProperty(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME);
+            properties.remove(ConsensusModule.Configuration.AUTHORISATION_SERVICE_SUPPLIER_PROP_NAME);
         }
 
         final AuthorisationService authorisationService =
+            requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
+        final AuthorisationService authorisationService2 =
             requireNonNull(ConsensusModule.Configuration.authorisationServiceSupplier()).get();
 
         assertTrue(authorisationService.isAuthorised(
             MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
         assertFalse(authorisationService.isAuthorised(
+            MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
+        assertTrue(authorisationService2.isAuthorised(
+            MessageHeaderDecoder.SCHEMA_ID, BackupQueryDecoder.TEMPLATE_ID, null, new byte[0]));
+        assertFalse(authorisationService2.isAuthorised(
             MessageHeaderDecoder.SCHEMA_ID, SessionConnectRequestDecoder.TEMPLATE_ID, null, new byte[0]));
     }
 }

@@ -85,8 +85,6 @@ import static io.aeron.driver.Configuration.CONDUCTOR_BUFFER_LENGTH_DEFAULT;
 import static io.aeron.driver.Configuration.DEFAULT_TIMER_INTERVAL_NS;
 import static io.aeron.driver.Configuration.MTU_LENGTH_DEFAULT;
 import static io.aeron.driver.Configuration.PUBLICATION_LINGER_DEFAULT_NS;
-import static io.aeron.driver.Configuration.imageLivenessTimeoutNs;
-import static io.aeron.driver.Configuration.publicationConnectionTimeoutNs;
 import static io.aeron.driver.status.SystemCounterDescriptor.CONDUCTOR_CYCLE_TIME_THRESHOLD_EXCEEDED;
 import static io.aeron.driver.status.SystemCounterDescriptor.CONDUCTOR_MAX_CYCLE_TIME;
 import static io.aeron.driver.status.SystemCounterDescriptor.NAME_RESOLVER_MAX_TIME;
@@ -235,8 +233,10 @@ class DriverConductorTest
             .timerIntervalNs(DEFAULT_TIMER_INTERVAL_NS)
             .publicationTermBufferLength(TERM_BUFFER_LENGTH)
             .ipcTermBufferLength(TERM_BUFFER_LENGTH)
-            .unicastFlowControlSupplier(Configuration.unicastFlowControlSupplier())
-            .multicastFlowControlSupplier(Configuration.multicastFlowControlSupplier())
+            .unicastFlowControlSupplier(
+                new DefaultUnicastFlowControlSupplier(Configuration.UNICAST_FLOW_CONTROL_STRATEGY_DEFAULT))
+            .multicastFlowControlSupplier(
+                new DefaultMulticastFlowControlSupplier(Configuration.MULTICAST_FLOW_CONTROL_STRATEGY_DEFAULT))
             .driverCommandQueue(driverCommandQueue)
             .nativeResourceAgentCommandQueue(nativeResourceAgentCommandQueue)
             .errorHandler(mockErrorHandler)
@@ -249,9 +249,9 @@ class DriverConductorTest
             .receiverCachedNanoClock(nanoClock)
             .cachedEpochClock(new CachedEpochClock())
             .cachedNanoClock(new CachedNanoClock())
-            .sendChannelEndpointSupplier(Configuration.sendChannelEndpointSupplier())
-            .receiveChannelEndpointSupplier(Configuration.receiveChannelEndpointSupplier())
-            .congestControlSupplier(Configuration.congestionControlSupplier())
+            .sendChannelEndpointSupplier(new DefaultSendChannelEndpointSupplier())
+            .receiveChannelEndpointSupplier(new DefaultReceiveChannelEndpointSupplier())
+            .congestControlSupplier(new DefaultCongestionControlSupplier())
             .toDriverCommands(toDriverCommands)
             .clientProxy(mockClientProxy)
             .systemCounters(spySystemCounters)
@@ -726,7 +726,7 @@ class DriverConductorTest
         assertThat(publication.state(),
             Matchers.anyOf(is(NetworkPublication.State.DRAINING), is(NetworkPublication.State.LINGER)));
 
-        final long endTime = nanoClock.nanoTime() + publicationConnectionTimeoutNs() + DEFAULT_TIMER_INTERVAL_NS;
+        final long endTime = nanoClock.nanoTime() + ctx.publicationConnectionTimeoutNs() + DEFAULT_TIMER_INTERVAL_NS;
         doWorkUntil(() -> nanoClock.nanoTime() >= endTime, publication::updateHasReceivers);
 
         assertThat(publication.state(),
@@ -899,7 +899,7 @@ class DriverConductorTest
         publicationImage.activate();
         publicationImage.deactivate();
 
-        doWorkUntil(() -> nanoClock.nanoTime() >= imageLivenessTimeoutNs() + 1000);
+        doWorkUntil(() -> nanoClock.nanoTime() >= ctx.imageLivenessTimeoutNs() + 1000);
 
         verify(mockClientProxy).onUnavailableImage(
             eq(publicationImage.correlationId()), eq(subId), eq(STREAM_ID_1), anyString());
@@ -937,7 +937,7 @@ class DriverConductorTest
 
         publicationImage.deactivate();
 
-        doWorkUntil(() -> nanoClock.nanoTime() >= imageLivenessTimeoutNs() + 1000);
+        doWorkUntil(() -> nanoClock.nanoTime() >= ctx.imageLivenessTimeoutNs() + 1000);
 
         final InOrder inOrder = inOrder(mockClientProxy);
         inOrder.verify(mockClientProxy, times(2)).onAvailableImage(
@@ -981,12 +981,12 @@ class DriverConductorTest
         publicationImage.activate();
         publicationImage.deactivate();
 
-        doWorkUntil(() -> nanoClock.nanoTime() >= imageLivenessTimeoutNs() / 2);
+        doWorkUntil(() -> nanoClock.nanoTime() >= ctx.imageLivenessTimeoutNs() / 2);
 
         final AtomicCounter heartbeatCounter = clientHeartbeatCounter(spyCountersManager);
         heartbeatCounter.setRelease(epochClock.time());
 
-        doWorkUntil(() -> nanoClock.nanoTime() >= imageLivenessTimeoutNs() + 1000);
+        doWorkUntil(() -> nanoClock.nanoTime() >= ctx.imageLivenessTimeoutNs() + 1000);
 
         final long subTwoId = driverProxy.addSubscription(CHANNEL_4000, STREAM_ID_1);
 

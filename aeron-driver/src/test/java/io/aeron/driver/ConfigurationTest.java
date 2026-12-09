@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.Properties;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +31,7 @@ class ConfigurationTest
     {
         System.clearProperty(Configuration.TERM_BUFFER_SPARSE_FILE_PROP_NAME);
         assertTrue(Configuration.termBufferSparseFile());
+        assertTrue(Configuration.termBufferSparseFile(new Properties()));
     }
 
     @ParameterizedTest
@@ -36,9 +39,12 @@ class ConfigurationTest
     void shouldUseSparseFilesByDefault(final boolean useSparseFiles)
     {
         System.setProperty(Configuration.TERM_BUFFER_SPARSE_FILE_PROP_NAME, String.valueOf(useSparseFiles));
+        final Properties properties = new Properties();
+        properties.setProperty(Configuration.TERM_BUFFER_SPARSE_FILE_PROP_NAME, String.valueOf(useSparseFiles));
         try
         {
             assertEquals(useSparseFiles, Configuration.termBufferSparseFile());
+            assertEquals(useSparseFiles, Configuration.termBufferSparseFile(properties));
         }
         finally
         {

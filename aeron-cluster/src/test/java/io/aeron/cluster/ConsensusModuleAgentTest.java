@@ -241,7 +241,7 @@ class ConsensusModuleAgentTest
         verify(mockLogPublisher).appendSessionOpen(any(ClusterSession.class), anyLong(), eq(startMs));
         verify(mockTimeConsumer).accept(clock.time());
 
-        final long timeMs = startMs + TimeUnit.NANOSECONDS.toMillis(ConsensusModule.Configuration.sessionTimeoutNs());
+        final long timeMs = startMs + TimeUnit.NANOSECONDS.toMillis(ctx.sessionTimeoutNs());
         clock.update(timeMs, TimeUnit.MILLISECONDS);
         agent.clusterMember().timeOfLastAppendPositionNs(clock.nanoTime());
 

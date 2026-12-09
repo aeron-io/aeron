@@ -59,10 +59,6 @@ public class ArchiveCreator
     @SuppressWarnings("try")
     public static void main(final String[] args)
     {
-        final String archiveDirName = Archive.Configuration.archiveDirName();
-        final File archiveDir =
-            ARCHIVE_DIR_DEFAULT.equals(archiveDirName) ? new File("archive") : new File(archiveDirName);
-
         final MediaDriver.Context driverContext = new MediaDriver.Context()
             .publicationTermBufferLength(TERM_LENGTH)
             .termBufferSparseFile(true)
@@ -75,9 +71,13 @@ public class ArchiveCreator
             .catalogCapacity(CATALOG_CAPACITY)
             .segmentFileLength(SEGMENT_LENGTH)
             .deleteArchiveOnStart(true)
-            .archiveDir(archiveDir)
             .fileSyncLevel(0)
             .threadingMode(ArchiveThreadingMode.SHARED);
+
+        if (ARCHIVE_DIR_DEFAULT.equals(archiveContext.archiveDirectoryName()))
+        {
+            archiveContext.archiveDir(new File("archive"));
+        }
 
         System.out.println("Creating basic archive at " + archiveContext.archiveDir());
 
