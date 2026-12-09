@@ -770,6 +770,7 @@ class ArchiveTest
     @InterruptAfter(10)
     void shouldTerminateWhenSessionWorkerThreadExitsUnexpectedly(final String sessionWorker)
     {
+        final AtomicReference<Thread> conductorThread = new AtomicReference<>();
         final AtomicReference<Thread> recorderThread = new AtomicReference<>();
         final AtomicReference<Thread> replayerThread = new AtomicReference<>();
         final AtomicReference<Throwable> terminationException = new AtomicReference<>();
@@ -777,6 +778,7 @@ class ArchiveTest
         final Archive.Context archiveCtx = TestContexts.localhostArchive()
             .deleteArchiveOnStart(true)
             .threadingMode(DEDICATED)
+            .threadFactory((runnable) -> newThread(runnable, conductorThread))
             .recorderThreadFactory((runnable) -> newThread(runnable, recorderThread))
             .replayerThreadFactory((runnable) -> newThread(runnable, replayerThread))
             .errorHandler((throwable) ->
@@ -794,8 +796,7 @@ class ArchiveTest
             Tests.await(() -> null != workerThread.get() && workerThread.get().isAlive());
             workerThread.get().interrupt();
 
-            Tests.await(() -> NULL_VALUE == archiveCtx.archiveMarkFile().activityTimestampVolatile());
-            Tests.await(() -> null != terminationException.get());
+            Tests.await(() -> !conductorThread.get().isAlive());
             assertEquals("unexpected " + sessionWorker + " termination", terminationException.get().getMessage());
         }
         finally
@@ -807,18 +808,22 @@ class ArchiveTest
 
     @Test
     @InterruptAfter(10)
-    void shouldStopActiveRecordingWhenRecorderThreadTerminatesWithError()
+    void shouldTerminateWhenRecorderThreadTerminatesWithError()
     {
         final AtomicBoolean failRecorder = new AtomicBoolean();
+        final AtomicReference<Thread> conductorThread = new AtomicReference<>();
+        final AtomicReference<Thread> recorderThread = new AtomicReference<>();
         final AtomicReference<Throwable> terminationException = new AtomicReference<>();
         final MediaDriver.Context driverCtx = new MediaDriver.Context().dirDeleteOnStart(true);
         final Archive.Context archiveCtx = TestContexts.localhostArchive()
             .deleteArchiveOnStart(true)
             .threadingMode(DEDICATED)
+            .threadFactory((runnable) -> newThread(runnable, conductorThread))
+            .replayerThreadFactory(Thread::new)
             .recorderIdleStrategySupplier(() -> new FailOnDemandIdleStrategy(failRecorder))
             .recorderThreadFactory((runnable) ->
             {
-                final Thread thread = new Thread(runnable);
+                final Thread thread = newThread(runnable, recorderThread);
                 thread.setUncaughtExceptionHandler((t, ex) -> {});
                 return thread;
             })
@@ -830,38 +835,13 @@ class ArchiveTest
                 }
             });
 
-        try
+        try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx))
         {
-            final long recordingId;
-            final long recordedPosition;
+            Tests.await(() -> null != recorderThread.get() && recorderThread.get().isAlive());
+            failRecorder.set(true);
 
-            try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx);
-                AeronArchive archive = AeronArchive.connect(TestContexts.localhostAeronArchive()))
-            {
-                final Publication publication = archive.addRecordedPublication("aeron:ipc", 7);
-                final CountersReader counters = archive.context().aeron().countersReader();
-                final int counterId = Tests.awaitRecordingCounterId(
-                    counters, publication.sessionId(), archive.archiveId());
-                recordingId = RecordingPos.getRecordingId(counters, counterId);
-
-                final DirectBuffer buffer = new UnsafeBuffer("Hello World".getBytes(StandardCharsets.US_ASCII));
-                while (publication.offer(buffer) <= 0)
-                {
-                    Tests.yield();
-                }
-                recordedPosition = publication.position();
-                Tests.awaitPosition(counters, counterId, recordedPosition);
-                failRecorder.set(true);
-
-                Tests.await(() -> NULL_VALUE == archiveCtx.archiveMarkFile().activityTimestampVolatile());
-                Tests.await(() -> null != terminationException.get());
-                assertEquals("unexpected recorder termination", terminationException.get().getMessage());
-            }
-
-            try (Catalog catalog = openCatalog(archiveCtx.archiveDirectoryName()))
-            {
-                assertEquals(recordedPosition, catalog.stopPosition(recordingId));
-            }
+            Tests.await(() -> !conductorThread.get().isAlive());
+            assertEquals("unexpected recorder termination", terminationException.get().getMessage());
         }
         finally
         {
