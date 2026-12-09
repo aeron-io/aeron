@@ -58,9 +58,13 @@ class StalledServiceCatchupClusterTest
     private static final long STALL_NS = TimeUnit.SECONDS.toNanos(8);
     /** More than a receiver window of the test's 4 byte messages, 96 bytes each in the log. */
     private static final int MESSAGES_WINDOWS = 3_000;
-    /** Longer than the follower's leader heartbeat timeout (2 s), for its module to give its catch-up up. */
-    private static final long FIRST_STALL_NS = TimeUnit.SECONDS.toNanos(4);
-    private static final long SECOND_STALL_NS = TimeUnit.SECONDS.toNanos(5);
+    /**
+     * How much longer than the follower's leader heartbeat timeout its first stall is, for its module to give its
+     * catch-up up. The timeout is taken from the cluster as it runs: {@code TestCluster} uses 2 s, but 4 s on Windows.
+     */
+    private static final long FIRST_STALL_MARGIN_NS = TimeUnit.SECONDS.toNanos(2);
+    /** How much longer than the first stall the second is. */
+    private static final long SECOND_STALL_MARGIN_NS = TimeUnit.SECONDS.toNanos(1);
     private static final long SESSION_TIMEOUT_NS = TimeUnit.SECONDS.toNanos(20);
 
     private static ClusterInstrumentor holdInstrumentor;
@@ -229,11 +233,15 @@ class StalledServiceCatchupClusterTest
         awaitElectionClosed(stopped);
         cluster.stopNode(stopped);
 
+        final long firstStallNs =
+            leader.consensusModule().context().leaderHeartbeatTimeoutNs() + FIRST_STALL_MARGIN_NS;
+        final long secondStallNs = firstStallNs + SECOND_STALL_MARGIN_NS;
+
         // The first catch-up stalls on the first pause, long enough for the module to give it up.
-        cluster.sendMessageToSlowDownService(stopped.index(), FIRST_STALL_NS);
+        cluster.sendMessageToSlowDownService(stopped.index(), firstStallNs);
         cluster.sendMessages(MESSAGES_WINDOWS);
         // The second catch-up, from the stale replay, stalls on the second.
-        cluster.sendMessageToSlowDownService(stopped.index(), SECOND_STALL_NS);
+        cluster.sendMessageToSlowDownService(stopped.index(), secondStallNs);
         cluster.sendMessages(MESSAGES_WINDOWS);
         final int total = MESSAGES_BEFORE + 1 + MESSAGES_WINDOWS + 1 + MESSAGES_WINDOWS;
         cluster.awaitResponseMessageCount(total);
