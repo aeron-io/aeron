@@ -421,8 +421,8 @@ public final class ClusterBackup implements AutoCloseable
 
         /**
          * The value of system property {@link #CLUSTER_BACKUP_CATCHUP_ENDPOINT_PROP_NAME} if set, otherwise it will
-         * try to derive the catchup endpoint from {@link ConsensusModule.Configuration#clusterMembers()} and
-         * {@link ConsensusModule.Configuration#clusterMemberId()}. Failing that null will be returned.
+         * try to derive the catchup endpoint from {@link ConsensusModule.Configuration#clusterMembers(Properties)} and
+         * {@link ConsensusModule.Configuration#clusterMemberId(Properties)}. Failing that null will be returned.
          *
          * @param properties to read the configuration from.
          * @return system property {@link #CLUSTER_BACKUP_CATCHUP_ENDPOINT_PROP_NAME}, the derived value, or null.
@@ -484,10 +484,10 @@ public final class ClusterBackup implements AutoCloseable
         }
 
         /**
-         * The value of system property {@link ConsensusModule.Configuration#consensusChannel()} if set. If that channel
-         * does not have an endpoint set, then this will try to derive one using
-         * {@link ConsensusModule.Configuration#clusterMembers()} and
-         * {@link ConsensusModule.Configuration#clusterMemberId()}.
+         * The value of system property {@link ConsensusModule.Configuration#consensusChannel(Properties)} if set.
+         * If that channel does not have an endpoint set, then this will try to derive one using
+         * {@link ConsensusModule.Configuration#clusterMembers(Properties)} and
+         * {@link ConsensusModule.Configuration#clusterMemberId(Properties)}.
          *
          * @param properties to read the configuration from.
          * @return system property {@link #CLUSTER_BACKUP_CATCHUP_CHANNEL_PROP_NAME}, the derived value, or null.

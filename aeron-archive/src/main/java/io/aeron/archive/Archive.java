@@ -1121,8 +1121,8 @@ public final class Archive implements AutoCloseable
          *
          * @param properties to read the configuration from.
          * @return the maximum number of catalog entries to support for the catalog file.
-         * @see #catalogCapacity()
-         * @deprecated Use {@link #catalogCapacity()} instead.
+         * @see #catalogCapacity(Properties)
+         * @deprecated Use {@link #catalogCapacity(Properties)} instead.
          */
         @Deprecated
         public static long maxCatalogEntries(final Properties properties)
