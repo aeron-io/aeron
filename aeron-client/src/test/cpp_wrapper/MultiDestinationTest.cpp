@@ -197,8 +197,7 @@ TEST_F(MultiDestinationTest, shouldAddAndRemoveDestinationsFromSubscription)
     POLL_FOR(sub->isConnected(), invoker());
     POLL_FOR(pub1->isConnected(), invoker());
     POLL_FOR(pub2->isConnected(), invoker());
-
-    EXPECT_EQ(2, sub->imageCount());
+    POLL_FOR(2 == sub->imageCount(), invoker());
 
     POLL_FOR(0 < pub1->offer(buffer, 0, 128), invoker());
     POLL_FOR(0 < sub->poll(m_noOpHandler, 1), invoker());
