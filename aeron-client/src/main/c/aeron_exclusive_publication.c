@@ -766,13 +766,15 @@ int64_t aeron_exclusive_publication_append_padding(aeron_exclusive_publication_t
         return AERON_PUBLICATION_ERROR;
     }
 
-    if (length > publication->max_message_length)
+    const size_t max_framed_length = aeron_logbuffer_compute_fragmented_length(
+        publication->max_message_length, publication->max_payload_length);
+    if (length > max_framed_length)
     {
         AERON_SET_ERR(
             EINVAL,
-            "aeron_exclusive_publication_append_padding: length=%" PRIu64 " > max_message_length=%" PRIu64,
+            "aeron_exclusive_publication_append_padding: length=%" PRIu64 " > max_framed_length=%" PRIu64,
             (uint64_t)length,
-            (uint64_t)publication->max_message_length);
+            (uint64_t)max_framed_length);
         return AERON_PUBLICATION_ERROR;
     }
 
