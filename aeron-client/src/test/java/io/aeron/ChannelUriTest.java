@@ -60,10 +60,16 @@ class ChannelUriTest
         assertInvalid("aeron:udp:");
     }
 
-    @Test
-    void shouldRejectWithInvalidMedia()
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "aeron:ipcsdfgfdhfgf",
+        "aeron:ipcsdfgfdhfgf?alias=test",
+        "aeron:udpx?endpoint=localhost:20121",
+        "aeron:?alias=test",
+        "aeron-spy:aeron:ipcx?alias=test" })
+    void shouldRejectWithInvalidMedia(final String uri)
     {
-        assertInvalid("aeron:ipcsdfgfdhfgf");
+        assertInvalid(uri);
     }
 
     @Test

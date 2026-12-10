@@ -340,7 +340,7 @@ class ChannelUriStringBuilderTest
         assertTrue(new ChannelUriStringBuilder().maxResend(20).build()
             .contains(MAX_RESEND_PARAM_NAME + "=20"));
         assertEquals(30, new ChannelUriStringBuilder()
-            .maxResend(ChannelUri.parse(new ChannelUriStringBuilder().maxResend(30).build()))
+            .maxResend(ChannelUri.parse(new ChannelUriStringBuilder().media("udp").maxResend(30).build()))
             .maxResend());
     }
 
@@ -352,7 +352,7 @@ class ChannelUriStringBuilderTest
         final int streamId = 1234;
         assertEquals(streamId, new ChannelUriStringBuilder().streamId(streamId).streamId());
 
-        final String uri = new ChannelUriStringBuilder().streamId(streamId).build();
+        final String uri = new ChannelUriStringBuilder().media("udp").streamId(streamId).build();
         assertEquals(Integer.toString(streamId), ChannelUri.parse(uri).get(STREAM_ID_PARAM_NAME));
     }
 
@@ -372,7 +372,7 @@ class ChannelUriStringBuilderTest
         assertEquals(pubWindowLength,
             new ChannelUriStringBuilder().publicationWindowLength(pubWindowLength).publicationWindowLength());
 
-        final String uri = new ChannelUriStringBuilder().publicationWindowLength(pubWindowLength).build();
+        final String uri = new ChannelUriStringBuilder().media("udp").publicationWindowLength(pubWindowLength).build();
         assertEquals(
             Integer.toString(pubWindowLength),
             ChannelUri.parse(uri).get(PUBLICATION_WINDOW_LENGTH_PARAM_NAME));
