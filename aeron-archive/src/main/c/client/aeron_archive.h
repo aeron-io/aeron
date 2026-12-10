@@ -1207,7 +1207,7 @@ int64_t aeron_archive_segment_file_base_position(
  *
  * @param counters_reader an aeron_counters_reader_t to search within.
  * @param recording_id    the recording id of an active recording.
- * @param archive_id      the archive id of an active recording.
+ * @param archive_id      the archive id of an active recording, or AERON_NULL_VALUE to match any archive.
  * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID. Never sets any errors.
  */
 int32_t aeron_archive_recording_pos_find_counter_id_by_recording_id(
@@ -1218,7 +1218,7 @@ int32_t aeron_archive_recording_pos_find_counter_id_by_recording_id(
  *
  * @param counters_reader an aeron_counters_reader_t to search within.
  * @param session_id      the session id of an active recording.
- * @param archive_id      the archive id to match on.
+ * @param archive_id      the archive id to match on, or AERON_NULL_VALUE to match any archive.
  * @return the counter id if found, otherwise AERON_NULL_COUNTER_ID. Never sets any errors.
  */
 int32_t aeron_archive_recording_pos_find_counter_id_by_session_id(
