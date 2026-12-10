@@ -35,6 +35,11 @@ _Static_assert(sizeof(aeron_archive_recording_position_key_layout_t) == 16,
 
 static bool aeron_archive_recording_pos_matches_archive_id(aeron_archive_recording_position_key_layout_t *key, int64_t archive_id)
 {
+    if (AERON_NULL_VALUE == archive_id)
+    {
+        return true;
+    }
+
     if (key->source_identity_length >= 0 &&
         (size_t)key->source_identity_length <= MAX_SOURCE_IDENTITY_LENGTH)
     {

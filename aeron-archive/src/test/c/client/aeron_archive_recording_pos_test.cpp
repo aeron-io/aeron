@@ -136,6 +136,32 @@ TEST_F(AeronArchiveRecordingPosTest, shouldFindRecordingPositionCounterInEverySl
     }
 }
 
+TEST_F(AeronArchiveRecordingPosTest, shouldFindByRecordingIdAndArchiveId)
+{
+    const int64_t recording_id = 42;
+    ASSERT_EQ(0, allocateRecPosCounter(recording_id, 1, 9, "127.0.0.1", 7));
+    ASSERT_EQ(1, allocateRecPosCounter(recording_id, 2, 10, "10.0.0.1:5", 19));
+
+    EXPECT_EQ(1, aeron_archive_recording_pos_find_counter_id_by_recording_id(&m_reader, recording_id, 19));
+    EXPECT_EQ(
+        AERON_NULL_COUNTER_ID,
+        aeron_archive_recording_pos_find_counter_id_by_recording_id(&m_reader, recording_id, INT64_MIN));
+    EXPECT_EQ(0, aeron_archive_recording_pos_find_counter_id_by_recording_id(&m_reader, recording_id, AERON_NULL_VALUE));
+}
+
+TEST_F(AeronArchiveRecordingPosTest, shouldFindBySessionIdAndArchiveId)
+{
+    const int32_t session_id = 888;
+    ASSERT_EQ(0, allocateRecPosCounter(1, session_id, 9, "127.0.0.1", 7));
+    ASSERT_EQ(1, allocateRecPosCounter(2, session_id, 3, "ipc", 19));
+
+    EXPECT_EQ(1, aeron_archive_recording_pos_find_counter_id_by_session_id(&m_reader, session_id, 19));
+    EXPECT_EQ(
+        AERON_NULL_COUNTER_ID,
+        aeron_archive_recording_pos_find_counter_id_by_session_id(&m_reader, session_id, INT64_MIN));
+    EXPECT_EQ(0, aeron_archive_recording_pos_find_counter_id_by_session_id(&m_reader, session_id, AERON_NULL_VALUE));
+}
+
 TEST_F(AeronArchiveRecordingPosTest, shouldGetSourceIdentity)
 {
     auto sourceIdentity = std::string("127.0.0.1");
