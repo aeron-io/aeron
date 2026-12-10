@@ -4,6 +4,12 @@
 
 === New & Noteworthy
 
+* Allow contexts to be configured from `Properties` instance. (https://github.com/aeron-io/aeron/pull/2129[#2129])
+
+Now all `Context` classes have a new public constructor that accepts an instance of `java.util.Properties` (e.g.
+`io.aeron.driver.MediaDriver.Context.Context(java.util.Properties)`) and thus can be configured via properties without
+using global JVM properties.
+
 === Changelog
 
 * **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
