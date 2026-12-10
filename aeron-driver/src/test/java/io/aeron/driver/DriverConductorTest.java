@@ -117,6 +117,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
@@ -1006,6 +1007,19 @@ class DriverConductorTest
             eq(publicationImage.correlationId()), eq(subOneId), eq(STREAM_ID_1), anyString());
         inOrder.verify(mockClientProxy, times(1)).onSubscriptionReady(eq(subTwoId), anyInt());
         inOrder.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void shouldErrorOnAddPublicationWithInvalidMediaFollowedByParams()
+    {
+        final long id = driverProxy.addPublication("aeron:ipcx?alias=test", STREAM_ID_1);
+
+        doWorkUntilComplete();
+
+        assertNull(driverConductor.findSharedIpcPublication(STREAM_ID_1, Aeron.NULL_VALUE));
+        verify(mockClientProxy).onError(eq(id), eq(INVALID_CHANNEL), contains("unknown media: ipcx"));
+        verify(mockClientProxy, never()).onPublicationReady(
+            anyLong(), anyLong(), anyInt(), anyInt(), any(), anyInt(), anyInt(), anyBoolean());
     }
 
     @Test

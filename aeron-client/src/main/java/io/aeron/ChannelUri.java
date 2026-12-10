@@ -417,6 +417,7 @@ public final class ChannelUri
                     {
                         case '?':
                             media = builder.toString();
+                            validateMedia(media);
                             builder.setLength(0);
                             state = State.PARAMS_KEY;
                             break;
