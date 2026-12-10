@@ -12,6 +12,8 @@ using global JVM properties.
 
 === Changelog
 
+* **[Client/Java]** Reject an unknown media in `ChannelUri.parse` when params follow it.
+(https://github.com/aeron-io/aeron/pull/2301[#2301])
 * **[Client/C]** Clear the address in aeron_unmap so that a second unmap cannot unmap a later mapping at the same
 address. (https://github.com/aeron-io/aeron/pull/2304[#2304])
 * **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
