@@ -165,7 +165,7 @@ TEST_F(FileUtilTest, mapNewFileShouldHandleFilesBiggerThan2GB)
 
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
-    EXPECT_NE(nullptr, mapped_file.addr);
+    EXPECT_EQ(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
     EXPECT_EQ(0, remove(file));
     EXPECT_EQ((int64_t)-1, aeron_file_length(file));
@@ -189,7 +189,7 @@ TEST_F(FileUtilTest, mapExistingFileShouldHandleFilesBiggerThan2GB)
 
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
-    EXPECT_NE(nullptr, mapped_file.addr);
+    EXPECT_EQ(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
     EXPECT_EQ(0, remove(file));
     EXPECT_EQ((int64_t)-1, aeron_file_length(file));
@@ -309,10 +309,29 @@ TEST_F(FileUtilTest, mapNewFileShouldCreateANonSparseFile)
 
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
-    EXPECT_NE(nullptr, mapped_file.addr);
+    EXPECT_EQ(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
     EXPECT_EQ(0, remove(file));
     EXPECT_EQ((int64_t)-1, aeron_file_length(file));
+}
+
+TEST_F(FileUtilTest, secondUnmapShouldNotUnmapALaterMappingAtTheSameAddress)
+{
+    aeron_mapped_file_t mapped_file = {};
+    const char *file = "test_unmap_twice.log";
+    mapped_file.length = AERON_PAGE_MIN_SIZE;
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
+    EXPECT_EQ(nullptr, mapped_file.addr);
+
+    aeron_mapped_file_t later_mapped_file = {};
+    ASSERT_EQ(0, aeron_map_existing_file(&later_mapped_file, file)) << aeron_errmsg();
+
+    EXPECT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_msync(later_mapped_file.addr, later_mapped_file.length)) << aeron_errmsg();
+
+    ASSERT_EQ(0, aeron_unmap(&later_mapped_file)) << aeron_errmsg();
+    EXPECT_EQ(0, remove(file));
 }
 
 TEST_F(FileUtilTest, rawLogMapShouldCreateNonSparseFile)
@@ -360,7 +379,7 @@ TEST_F(FileUtilTest, shouldMsyncMappedFile)
 
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
-    EXPECT_NE(nullptr, mapped_file.addr);
+    EXPECT_EQ(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
     EXPECT_EQ(0, remove(file));
     EXPECT_EQ((int64_t)-1, aeron_file_length(file));

@@ -580,7 +580,12 @@ int aeron_unmap(aeron_mapped_file_t *mapped_file)
 {
     if (NULL != mapped_file->addr)
     {
-        return UnmapViewOfFile(mapped_file->addr) ? 0 : -1;
+        if (!UnmapViewOfFile(mapped_file->addr))
+        {
+            return -1;
+        }
+
+        mapped_file->addr = NULL;
     }
 
     return 0;
@@ -853,7 +858,12 @@ int aeron_unmap(aeron_mapped_file_t *mapped_file)
 {
     if (NULL != mapped_file->addr)
     {
-        return munmap(mapped_file->addr, mapped_file->length);
+        if (munmap(mapped_file->addr, mapped_file->length) < 0)
+        {
+            return -1;
+        }
+
+        mapped_file->addr = NULL;
     }
 
     return 0;
