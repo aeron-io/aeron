@@ -24,8 +24,8 @@ env:
 
 jobs:
   analyze:
-    name: Analyze
-    runs-on: ubuntu-26.04
+    name: Analyze (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
     permissions:
       actions: read
       contents: read
@@ -34,7 +34,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [ java, cpp ]
+        include:
+          - name: java
+            language: java
+            os: ubuntu-26.04
+            build-mode: autobuild
+            category: /language:java
+          - name: cpp
+            language: cpp
+            os: ubuntu-26.04
+            build-mode: autobuild
+            category: /language:cpp
+          - name: cpp-windows
+            language: cpp
+            os: windows-latest
+            build-mode: manual
+            category: /language:cpp/os:windows
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout
@@ -55,24 +74,33 @@ jobs:
           echo "BUILD_JAVA_VERSION=${{ env.JAVA_VERSION }}" >> $GITHUB_ENV
 
       - name: Install compiler
+        if: runner.os == 'Linux'
         run: sudo apt-get install -y g++-14
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
         with:
           languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
           config-file: ./.github/codeql/codeql-config.yml
           packs: "codeql/${{ matrix.language }}-queries:AlertSuppression.ql"
           trap-caching: false
 
       - name: Autobuild
+        if: matrix.build-mode == 'autobuild'
         uses: github/codeql-action/autobuild@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
+
+      - name: Build C/C++ (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -S . -B build
+          cmake --build build --config Release --parallel
 
       - name: Perform CodeQL Analysis
         id: analyze
         uses: github/codeql-action/analyze@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
         with:
-          category: "/language:${{ matrix.language }}"
+          category: ${{ matrix.category }}
           upload: false
           output: sarif-results
 
@@ -90,6 +118,26 @@ jobs:
             -**/*Debug*.java:java/uncaught-number-format-exception
           input: sarif-results/${{ matrix.language }}.sarif
           output: sarif-results/${{ matrix.language }}.sarif
+
+      # MSVC drops GoogleTest's unused attribute, so its test registration functions look unused.
+      - name: Filter GoogleTest results (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python3 - "sarif-results/${{ matrix.language }}.sarif" <<'EOF'
+          import json, re, sys
+          path = sys.argv[1]
+          gtest = re.compile(r'Static function gtest_\w+_(EvalGenerator|EvalGenerateName)_ is unreachable')
+          with open(path, encoding='utf-8') as f:
+              sarif = json.load(f)
+          for run in sarif['runs']:
+              results = run.get('results', [])
+              kept = [r for r in results
+                      if not (r.get('ruleId') == 'cpp/unused-static-function' and gtest.match(r['message']['text']))]
+              print(f'Removed {len(results) - len(kept)} GoogleTest results')
+              run['results'] = kept
+          with open(path, 'w', encoding='utf-8') as f:
+              json.dump(sarif, f)
+          EOF
 
       - name: Upload SARIF
         id: upload
@@ -112,6 +160,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: sarif-results-${{ matrix.language }}
+          name: sarif-results-${{ matrix.name }}
           path: sarif-results
           retention-days: 1
