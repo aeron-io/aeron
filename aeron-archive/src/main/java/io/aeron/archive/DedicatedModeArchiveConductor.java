@@ -99,6 +99,23 @@ final class DedicatedModeArchiveConductor extends ArchiveConductor
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    void checkSessionWorkers()
+    {
+        if (recorderAgentRunner.isClosed())
+        {
+            abortOnUnexpectedTermination("recorder");
+        }
+
+        if (replayerAgentRunner.isClosed())
+        {
+            abortOnUnexpectedTermination("replayer");
+        }
+    }
+
     @Override
     Recorder newRecorder()
     {
