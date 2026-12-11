@@ -119,6 +119,26 @@ jobs:
           input: sarif-results/${{ matrix.language }}.sarif
           output: sarif-results/${{ matrix.language }}.sarif
 
+      # MSVC drops GoogleTest's unused attribute, so its test registration functions look unused.
+      - name: Filter GoogleTest results (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          python3 - "sarif-results/${{ matrix.language }}.sarif" <<'EOF'
+          import json, re, sys
+          path = sys.argv[1]
+          gtest = re.compile(r'Static function gtest_\w+_(EvalGenerator|EvalGenerateName)_ is unreachable')
+          with open(path, encoding='utf-8') as f:
+              sarif = json.load(f)
+          for run in sarif['runs']:
+              results = run.get('results', [])
+              kept = [r for r in results
+                      if not (r.get('ruleId') == 'cpp/unused-static-function' and gtest.match(r['message']['text']))]
+              print(f'Removed {len(results) - len(kept)} GoogleTest results')
+              run['results'] = kept
+          with open(path, 'w', encoding='utf-8') as f:
+              json.dump(sarif, f)
+          EOF
+
       - name: Upload SARIF
         id: upload
         uses: github/codeql-action/upload-sarif@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
