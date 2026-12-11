@@ -870,6 +870,47 @@ TEST_P(CSystemTest, shouldAddPublicationAndSubscription)
     EXPECT_EQ(aeron_subscription_close(subscription, nullptr, nullptr), 0);
 }
 
+TEST_P(CSystemTest, shouldReportActiveChannelStatus)
+{
+    aeron_async_add_publication_t *async_pub = nullptr;
+    aeron_async_add_exclusive_publication_t *async_exclusive_pub = nullptr;
+    aeron_async_add_subscription_t *async_sub = nullptr;
+
+    ASSERT_TRUE(connect());
+
+    ASSERT_EQ(aeron_async_add_publication(&async_pub, m_aeron, std::get<0>(GetParam()), STREAM_ID), 0);
+    aeron_publication_t *publication = awaitPublicationOrError(async_pub);
+    ASSERT_TRUE(publication) << aeron_errmsg();
+
+    ASSERT_EQ(aeron_async_add_exclusive_publication(
+        &async_exclusive_pub, m_aeron, std::get<0>(GetParam()), STREAM_ID), 0);
+    aeron_exclusive_publication_t *exclusive_publication = awaitExclusivePublicationOrError(async_exclusive_pub);
+    ASSERT_TRUE(exclusive_publication) << aeron_errmsg();
+
+    ASSERT_EQ(aeron_async_add_subscription(
+        &async_sub, m_aeron, std::get<0>(GetParam()), STREAM_ID, nullptr, nullptr, nullptr, nullptr), 0);
+    aeron_subscription_t *subscription = awaitSubscriptionOrError(async_sub);
+    ASSERT_TRUE(subscription) << aeron_errmsg();
+
+    while (AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_INITIALIZING == aeron_publication_channel_status(publication) ||
+        AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_INITIALIZING ==
+            aeron_exclusive_publication_channel_status(exclusive_publication) ||
+        AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_INITIALIZING == aeron_subscription_channel_status(subscription))
+    {
+        std::this_thread::yield();
+    }
+
+    EXPECT_EQ(AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE, aeron_publication_channel_status(publication));
+    EXPECT_EQ(
+        AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE,
+        aeron_exclusive_publication_channel_status(exclusive_publication));
+    EXPECT_EQ(AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE, aeron_subscription_channel_status(subscription));
+
+    EXPECT_EQ(aeron_publication_close(publication, nullptr, nullptr), 0);
+    EXPECT_EQ(aeron_exclusive_publication_close(exclusive_publication, nullptr, nullptr), 0);
+    EXPECT_EQ(aeron_subscription_close(subscription, nullptr, nullptr), 0);
+}
+
 TEST_P(CSystemTest, shouldOfferAndPollOneMessage)
 {
     aeron_async_add_publication_t *async_pub = nullptr;
