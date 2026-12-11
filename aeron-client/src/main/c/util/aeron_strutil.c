@@ -67,6 +67,11 @@ static size_t aeron_format_number_next(long long value, const char *sep, char *b
     else
     {
         size_t printed_len = aeron_format_number_next(value / 1000, sep, buffer, buffer_len);
+        if (printed_len >= buffer_len)
+        {
+            return printed_len;
+        }
+
         return printed_len + snprintf(
             buffer + printed_len, aeron_format_min(5, buffer_len - printed_len), "%s%03lld", sep, llabs(value % 1000));
     }
@@ -87,7 +92,10 @@ char *aeron_format_number_to_locale(long long value, char *buffer, size_t buffer
     setlocale(LC_NUMERIC, "");
     const char *sep = 1 == strlen(localeconv()->thousands_sep) ? localeconv()->thousands_sep : ",";
     aeron_format_number_next(value, sep, buffer, buffer_len);
-    buffer[buffer_len - 1] = '\0';
+    if (buffer_len > 0)
+    {
+        buffer[buffer_len - 1] = '\0';
+    }
     return buffer;
 }
 
@@ -97,7 +105,7 @@ void aeron_format_to_hex(char *str, size_t str_length, const uint8_t *data, size
 
     size_t j = 0;
 
-    for (size_t i = 0; i < data_len && j < str_length; i++)
+    for (size_t i = 0; i < data_len && j + 2 < str_length; i++)
     {
         char c_high = table[(data[i] >> 4) & 0x0F];
         char c_low = table[data[i] & 0x0F];
@@ -106,7 +114,10 @@ void aeron_format_to_hex(char *str, size_t str_length, const uint8_t *data, size
         str[j++] = c_low;
     }
 
-    str[j] = '\0';
+    if (str_length > 0)
+    {
+        str[j] = '\0';
+    }
 }
 
 int aeron_tokenise(char *input, char delimiter, int max_tokens, char **tokens)
