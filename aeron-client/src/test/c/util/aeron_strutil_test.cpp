@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+#include <cstring>
+
 #include <gtest/gtest.h>
 
 extern "C"
@@ -98,6 +100,56 @@ TEST_F(StrUtilTest, shouldFormatNumericStrings)
     EXPECT_LT(
         strlen(aeron_format_number_to_locale(INT64_MIN, buffer, sizeof(buffer))),
         (size_t)AERON_FORMAT_NUMBER_TO_LOCALE_STR_LEN);
+}
+
+TEST_F(StrUtilTest, shouldNotWriteFormattedNumberBeyondBufferLength)
+{
+    const char marker = '#';
+    char buffer[AERON_FORMAT_NUMBER_TO_LOCALE_STR_LEN + 8];
+
+    for (size_t buffer_len : { (size_t)0, (size_t)1, (size_t)2, (size_t)5, (size_t)7, (size_t)9 })
+    {
+        memset(buffer, marker, sizeof(buffer));
+        aeron_format_number_to_locale(INT64_MIN, buffer, buffer_len);
+
+        if (buffer_len > 0)
+        {
+            EXPECT_EQ('\0', buffer[buffer_len - 1]) << buffer_len;
+            EXPECT_LT(strlen(buffer), buffer_len) << buffer_len;
+        }
+        for (size_t i = buffer_len; i < sizeof(buffer); i++)
+        {
+            ASSERT_EQ(marker, buffer[i]) << "buffer_len=" << buffer_len << " i=" << i;
+        }
+    }
+}
+
+TEST_F(StrUtilTest, shouldFormatHexWithinBufferLength)
+{
+    const char marker = '#';
+    const uint8_t data[] = { 0xab, 0xcd, 0xef };
+    char buffer[16];
+
+    memset(buffer, marker, sizeof(buffer));
+    aeron_format_to_hex(buffer, 7, data, sizeof(data));
+    EXPECT_STREQ("abcdef", buffer);
+    EXPECT_EQ(marker, buffer[7]);
+
+    for (size_t str_length : { (size_t)0, (size_t)1, (size_t)2, (size_t)3, (size_t)6 })
+    {
+        memset(buffer, marker, sizeof(buffer));
+        aeron_format_to_hex(buffer, str_length, data, sizeof(data));
+
+        if (str_length > 0)
+        {
+            EXPECT_EQ(0u, strlen(buffer) % 2) << str_length;
+            EXPECT_LT(strlen(buffer), str_length) << str_length;
+        }
+        for (size_t i = str_length; i < sizeof(buffer); i++)
+        {
+            ASSERT_EQ(marker, buffer[i]) << "str_length=" << str_length << " i=" << i;
+        }
+    }
 }
 
 TEST_F(StrUtilTest, shouldHandleConsecutiveDelimeters)
