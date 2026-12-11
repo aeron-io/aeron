@@ -399,13 +399,20 @@ bool aeron_subscription_is_closed(aeron_subscription_t *subscription)
 
 int64_t aeron_subscription_channel_status(aeron_subscription_t *subscription)
 {
-    if (NULL != subscription && NULL != subscription->channel_status_indicator &&
-        !aeron_subscription_is_closed(subscription))
+    if (NULL != subscription && !aeron_subscription_is_closed(subscription))
     {
-        int64_t value;
-        AERON_GET_ACQUIRE(value, *subscription->channel_status_indicator);
+        if (AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED == subscription->channel_status_indicator_id)
+        {
+            return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE;
+        }
 
-        return value;
+        if (NULL != subscription->channel_status_indicator)
+        {
+            int64_t value;
+            AERON_GET_ACQUIRE(value, *subscription->channel_status_indicator);
+
+            return value;
+        }
     }
 
     return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED;

@@ -748,13 +748,20 @@ int aeron_publication_constants(aeron_publication_t *publication, aeron_publicat
 
 int64_t aeron_publication_channel_status(aeron_publication_t *publication)
 {
-    if (NULL != publication && NULL != publication->channel_status_indicator &&
-        !aeron_publication_is_closed(publication))
+    if (NULL != publication && !aeron_publication_is_closed(publication))
     {
-        int64_t value;
-        AERON_GET_ACQUIRE(value, *publication->channel_status_indicator);
+        if (AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED == publication->channel_status_indicator_id)
+        {
+            return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE;
+        }
 
-        return value;
+        if (NULL != publication->channel_status_indicator)
+        {
+            int64_t value;
+            AERON_GET_ACQUIRE(value, *publication->channel_status_indicator);
+
+            return value;
+        }
     }
 
     return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED;
