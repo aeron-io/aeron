@@ -137,11 +137,14 @@ typedef struct aeron_client_managed_resource_stct
 }
 aeron_client_managed_resource_t;
 
+/* The caller owns the command until a successful timeout CAS transfers it to the conductor.
+ * Publishing a result is the conductor's last access to a command owned by the caller. */
 #define AERON_CLIENT_HANDLER_STATUS_AWAITING (0)
-#define AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT (1)        // race between client & conductor driven by client
-#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING (2)  // race between client & conductor driven by conductor
-#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED (3)   // driven by conductor
-#define AERON_CLIENT_HANDLER_STATUS_POLL_COMPLETED (4)        // driven by client
+#define AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT (1)
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING (2)
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED (3)
+#define AERON_CLIENT_HANDLER_STATUS_ADD_FAILED (4)
+#define AERON_CLIENT_HANDLER_STATUS_CLOSED (5)
 
 typedef enum aeron_client_handler_cmd_type_en
 {
@@ -171,12 +174,6 @@ typedef struct aeron_client_handler_cmd_stct
     volatile int32_t status;
 }
 aeron_client_handler_cmd_t;
-
-typedef struct aeron_client_handler_cmd_entry_stct
-{
-    aeron_client_handler_cmd_t *handler;
-}
-aeron_client_handler_cmd_entry_t;
 
 typedef struct aeron_client_conductor_stct
 {
@@ -227,14 +224,6 @@ typedef struct aeron_client_conductor_stct
         aeron_client_registering_resource_entry_t *array;
     }
     registering_resources;
-
-    struct registering_handlers_stct
-    {
-        size_t length;
-        size_t capacity;
-        aeron_client_handler_cmd_entry_t *array;
-    }
-    registering_handlers;
 
     struct heartbeat_timestamp_stct
     {
