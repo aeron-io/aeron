@@ -554,7 +554,12 @@ static int aeron_archive_replay_merge_replay(int *work_count_p, aeron_archive_re
 
         int64_t correlation_id = aeron_archive_next_correlation_id(replay_merge->aeron_archive);
 
-        aeron_uri_string_builder_sprint(&replay_merge->replay_channel_builder, replay_channel, sizeof(replay_channel));
+        if (aeron_uri_string_builder_sprint(
+            &replay_merge->replay_channel_builder, replay_channel, sizeof(replay_channel)) < 0)
+        {
+            AERON_APPEND_ERR("%s", "Failed to render replay channel");
+            return -1;
+        }
 
         aeron_archive_replay_params_t replay_params;
         aeron_archive_replay_params_init(&replay_params);
