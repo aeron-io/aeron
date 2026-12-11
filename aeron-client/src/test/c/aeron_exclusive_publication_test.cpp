@@ -1207,6 +1207,50 @@ TEST_F(ExclusivePublicationTest, tryClaimMaxPositionExceededAfterSuccessfulSpace
         m_publication->log_meta_data->term_tail_counters[partition_index]);
 }
 
+TEST_F(ExclusivePublicationTest, appendPaddingUpToMaxFramedLength)
+{
+    // padding left at the end of a term by a fragmented message which did not fit can be longer than the max
+    // message length, e.g. when a recording is replayed, but never longer than a max length message once framed
+    const size_t length = aeron_logbuffer_compute_fragmented_length(MAX_MESSAGE_SIZE, MAX_PAYLOAD_SIZE);
+    ASSERT_GT(length, (size_t)MAX_MESSAGE_SIZE);
+    const int32_t frame_length = (int32_t)(length + AERON_DATA_HEADER_LENGTH);
+    const int32_t term_count = 3;
+    const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const int32_t term_offset = 1024;
+    const int32_t term_id = m_log_meta_data->initial_term_id + term_count;
+    createPublication(term_count, term_offset);
+
+    const int64_t position = aeron_exclusive_publication_append_padding(m_publication, length);
+
+    ASSERT_EQ((int64_t)term_count * TERM_LENGTH + term_offset + frame_length, position) << aeron_errmsg();
+    EXPECT_EQ(position, aeron_exclusive_publication_position(m_publication));
+    EXPECT_EQ(
+        packTail(term_id, term_offset + frame_length),
+        m_publication->log_meta_data->term_tail_counters[partition_index]);
+    const aeron_mapped_buffer_t *term_buffer = &m_publication->log_buffer->mapped_raw_log.term_buffers[partition_index];
+    auto *header = (aeron_data_header_t *)(term_buffer->addr + term_offset);
+    EXPECT_EQ(frame_length, header->frame_header.frame_length);
+    EXPECT_EQ(AERON_HDR_TYPE_PAD, header->frame_header.type);
+    EXPECT_EQ(term_offset, header->term_offset);
+    EXPECT_EQ(term_id, header->term_id);
+}
+
+TEST_F(ExclusivePublicationTest, appendPaddingErrorIfLengthIsLargerThanMaxFramedLength)
+{
+    const size_t length = aeron_logbuffer_compute_fragmented_length(MAX_MESSAGE_SIZE, MAX_PAYLOAD_SIZE) + 1;
+    const int32_t term_count = 3;
+    const size_t partition_index = aeron_logbuffer_index_by_term_count(term_count);
+    const int32_t term_offset = 1024;
+    const int32_t term_id = m_log_meta_data->initial_term_id + term_count;
+    createPublication(term_count, term_offset);
+
+    const int64_t position = aeron_exclusive_publication_append_padding(m_publication, length);
+
+    ASSERT_EQ(AERON_PUBLICATION_ERROR, position);
+    EXPECT_EQ(EINVAL, aeron_errcode());
+    EXPECT_EQ(packTail(term_id, term_offset), m_publication->log_meta_data->term_tail_counters[partition_index]);
+}
+
 // Tests for aeron_exclusive_publication_offer_block
 // These tests verify the bug fix in PR #1943 where offer_block was writing
 // to offset 0 regardless of the term_offset parameter in the pre-formatted block
