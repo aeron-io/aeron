@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <algorithm>
 #include <functional>
 
 #include <gtest/gtest.h>
@@ -655,8 +656,30 @@ public:
     }
 
 protected:
+    void expectSprintResult(size_t buffer_len, int expected_result)
+    {
+        const char marker = '#';
+        std::fill_n(out_buff, sizeof(out_buff), marker);
+        aeron_err_clear();
+
+        SCOPED_TRACE(buffer_len);
+        EXPECT_EQ(expected_result, aeron_uri_string_builder_sprint(&m_builder, out_buff, buffer_len));
+        if (expected_result < 0)
+        {
+            EXPECT_EQ(ENOSPC, aeron_errcode());
+        }
+        if (buffer_len > 0)
+        {
+            EXPECT_EQ('\0', out_buff[buffer_len - 1]);
+        }
+        for (size_t i = buffer_len; i < sizeof(out_buff); i++)
+        {
+            ASSERT_EQ(marker, out_buff[i]) << i;
+        }
+    }
+
     aeron_uri_string_builder_t m_builder = {};
-    char out_buff[AERON_URI_MAX_LENGTH];
+    char out_buff[AERON_URI_MAX_LENGTH + 64];
 };
 
 TEST_F(UriStringBuilderTest, emptyUri)
@@ -777,14 +800,49 @@ TEST_F(UriStringBuilderTest, int64MinValue)
 
 TEST_F(UriStringBuilderTest, overflow)
 {
-    EXPECT_EQ(0, aeron_uri_string_builder_init_new(&m_builder));
-    EXPECT_EQ(0, aeron_uri_string_builder_put(&m_builder, AERON_URI_STRING_BUILDER_MEDIA_KEY, "udp"));
-    EXPECT_EQ(0, aeron_uri_string_builder_put(&m_builder, "param1", "value1"));
-    EXPECT_EQ(0, aeron_uri_string_builder_put(&m_builder, "param2", "value2"));
+    ASSERT_EQ(0, aeron_uri_string_builder_init_on_string(
+        &m_builder, "aeron:udp?endpoint=localhost:12345|alias=sample|mtu=1408|ttl=16|sparse=true|term-length=64k"));
 
-    EXPECT_EQ(0, aeron_uri_string_builder_sprint(&m_builder, out_buff, 20));
+    expectSprintResult(20, -1);
+    expectSprintResult(4, -1);
+    expectSprintResult(0, -1);
+    expectSprintResult(1, -1);
+}
 
-    EXPECT_STREQ("aeron:udp?param1=va", out_buff);
+TEST_F(UriStringBuilderTest, sprintWithExactFitOrOneByteShort)
+{
+    const char uri[] = "aeron:ipc?alias=sample";
+    ASSERT_EQ(0, aeron_uri_string_builder_init_on_string(&m_builder, uri));
+
+    expectSprintResult(sizeof(uri), 0);
+    EXPECT_STREQ(uri, out_buff);
+    expectSprintResult(sizeof(uri) - 1, -1);
+}
+
+TEST_F(UriStringBuilderTest, sprintWithPrefixAndMediaOnly)
+{
+    const char uri[] = "aeron-spy:aeron:ipc";
+    ASSERT_EQ(0, aeron_uri_string_builder_init_on_string(&m_builder, uri));
+
+    expectSprintResult(sizeof(uri), 0);
+    EXPECT_STREQ(uri, out_buff);
+    expectSprintResult(sizeof(uri) - 1, -1);
+    expectSprintResult(sizeof("aeron-spy:"), -1);
+    expectSprintResult(4, -1);
+}
+
+TEST_F(UriStringBuilderTest, sprintWithAddedParamExceedingMaxUriLength)
+{
+    std::string channel = "aeron:ipc?alias=";
+    channel.append(AERON_URI_MAX_LENGTH - 1 - channel.length(), 'x');
+    aeron_uri_t parsed_uri;
+    ASSERT_EQ(0, aeron_uri_parse(channel.length(), channel.c_str(), &parsed_uri));
+    aeron_uri_close(&parsed_uri);
+
+    ASSERT_EQ(0, aeron_uri_string_builder_init_on_string(&m_builder, channel.c_str()));
+    ASSERT_EQ(0, aeron_uri_string_builder_put_int32(&m_builder, AERON_URI_SESSION_ID_KEY, 42));
+
+    expectSprintResult(AERON_URI_MAX_LENGTH, -1);
 }
 
 TEST_F(UriStringBuilderTest, badCharacters)

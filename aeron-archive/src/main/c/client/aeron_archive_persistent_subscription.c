@@ -1470,10 +1470,22 @@ static int aeron_archive_persistent_subscription_await_replay_response(
             AERON_URI_SESSION_ID_KEY,
             (int32_t)persistent_subscription->replay_session_id);
 
-        aeron_uri_string_builder_sprint(
+        if (aeron_uri_string_builder_sprint(
             &builder,
             persistent_subscription->replay_channel_uri,
-            sizeof(persistent_subscription->replay_channel_uri));
+            sizeof(persistent_subscription->replay_channel_uri)) < 0)
+        {
+            AERON_APPEND_ERR("%s", "Failed to render replay channel");
+            aeron_uri_string_builder_close(&builder);
+            aeron_archive_persistent_subscription_transition(persistent_subscription, FAILED);
+
+            aeron_archive_persistent_subscription_on_terminal_error(
+                persistent_subscription,
+                aeron_archive_persistent_subscription_errcode(),
+                aeron_errmsg());
+
+            return 1;
+        }
 
         aeron_uri_string_builder_close(&builder);
 

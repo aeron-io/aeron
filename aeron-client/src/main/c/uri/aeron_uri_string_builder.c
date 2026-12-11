@@ -253,10 +253,10 @@ static void aeron_uri_string_builder_print(void *clientd, const char *key, size_
     int result = snprintf(
         ctx->buffer + ctx->offset, ctx->buffer_len - ctx->offset, "%s%s=%s", ctx->delimiter, entry->key, entry->value);
 
-    if (result < 0)
+    if (result < 0 || (size_t)result >= ctx->buffer_len - ctx->offset)
     {
-        ctx->result = result;
-        AERON_SET_ERR(result, "Failed to print next uri item: %s", entry->key);
+        ctx->result = -1;
+        AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print next uri item: %s", entry->key);
         return;
     }
 
@@ -284,9 +284,9 @@ int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *b
     if (NULL != entry)
     {
         int result = snprintf(ctx.buffer + ctx.offset, ctx.buffer_len - ctx.offset, "%s:", entry->value);
-        if (result < 0)
+        if (result < 0 || (size_t)result >= ctx.buffer_len - ctx.offset)
         {
-            AERON_SET_ERR(result, "Failed to print uri prefix: %s", entry->value);
+            AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print uri prefix: %s", entry->value);
             return -1;
         }
 
@@ -305,9 +305,9 @@ int aeron_uri_string_builder_sprint(aeron_uri_string_builder_t *builder, char *b
     }
 
     int result = snprintf(ctx.buffer + ctx.offset, ctx.buffer_len - ctx.offset, "aeron:%s", entry->value);
-    if (result < 0)
+    if (result < 0 || (size_t)result >= ctx.buffer_len - ctx.offset)
     {
-        AERON_SET_ERR(result, "Failed to print uri media: %s", entry->value);
+        AERON_SET_ERR(result < 0 ? result : ENOSPC, "Failed to print uri media: %s", entry->value);
         return -1;
     }
 

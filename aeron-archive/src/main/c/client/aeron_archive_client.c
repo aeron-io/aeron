@@ -1531,10 +1531,18 @@ static int aeron_archive_replay_locked(
     {
         aeron_uri_string_builder_t builder;
 
-        aeron_uri_string_builder_init_on_string(&builder, replay_channel);
-        aeron_uri_string_builder_put_int32(&builder, AERON_URI_SESSION_ID_KEY, (int32_t)replay_session_id);
-        aeron_uri_string_builder_sprint(&builder, replay_channel_with_sid, replay_channel_with_sid_len);
+        bool failure = aeron_uri_string_builder_init_on_string(&builder, replay_channel) < 0 ||
+            aeron_uri_string_builder_put_int32(&builder, AERON_URI_SESSION_ID_KEY, (int32_t)replay_session_id) < 0 ||
+            aeron_uri_string_builder_sprint(&builder, replay_channel_with_sid, replay_channel_with_sid_len) < 0;
+
         aeron_uri_string_builder_close(&builder);
+
+        if (failure)
+        {
+            AERON_APPEND_ERR("%s", "");
+            rc = -1;
+            goto cleanup;
+        }
     }
 
     aeron_async_add_subscription_t *async_add_subscription;
