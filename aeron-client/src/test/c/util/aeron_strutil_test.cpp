@@ -142,7 +142,7 @@ TEST_F(StrUtilTest, shouldFormatHexWithinBufferLength)
 
         if (str_length > 0)
         {
-            EXPECT_EQ(0, strlen(buffer) % 2) << str_length;
+            EXPECT_EQ(0u, strlen(buffer) % 2) << str_length;
             EXPECT_LT(strlen(buffer), str_length) << str_length;
         }
         for (size_t i = str_length; i < sizeof(buffer); i++)
