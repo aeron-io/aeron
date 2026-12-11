@@ -57,6 +57,7 @@ import static io.aeron.archive.client.AeronArchive.NULL_POSITION;
 import static io.aeron.archive.client.AeronArchive.REPLAY_ALL_AND_FOLLOW;
 import static io.aeron.archive.codecs.ControlResponseCode.OK;
 import static io.aeron.archive.codecs.ControlResponseCode.RECORDING_UNKNOWN;
+import static org.agrona.concurrent.status.CountersReader.MAX_LABEL_LENGTH;
 
 /**
  * A {@code PersistentSubscription} allows the consumption of messages from a live publication that is also being
@@ -2469,6 +2470,7 @@ public final class PersistentSubscription implements AutoCloseable
         final String label =
             name + ": " + replayStreamId + " " + replayChannel + " " + liveStreamId + " " + liveChannel;
 
-        return aeron.addCounter(typeId, label);
+        return aeron.addCounter(
+            typeId, label.length() > MAX_LABEL_LENGTH ? label.substring(0, MAX_LABEL_LENGTH) : label);
     }
 }

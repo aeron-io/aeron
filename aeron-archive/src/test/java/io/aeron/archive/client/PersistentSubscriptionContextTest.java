@@ -28,10 +28,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.mockito.ArgumentCaptor;
 
 import java.util.stream.Stream;
 
 import static io.aeron.CommonContext.IPC_CHANNEL;
+import static org.agrona.concurrent.status.CountersReader.MAX_LABEL_LENGTH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -42,16 +44,18 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class PersistentSubscriptionContextTest
 {
+    private final Aeron aeron = mock(Aeron.class);
     private PersistentSubscription.Context context;
 
     @BeforeEach
     void setup()
     {
-        final Aeron aeron = mock(Aeron.class);
         final CountersManager countersManager = Tests.newCountersManager(64 * 1024);
 
         when(aeron.addCounter(anyInt(), anyString())).then(CountersAnswer.mapTo(countersManager));
@@ -204,6 +208,24 @@ class PersistentSubscriptionContextTest
         context.conclude();
 
         assertNotNull(context.liveJoinedCounter());
+    }
+
+    @Test
+    void contextShouldTruncateCounterLabelsToMaxLabelLength()
+    {
+        final String alias = "|alias=" + "a".repeat(MAX_LABEL_LENGTH);
+        context
+            .liveChannel("aeron:udp?endpoint=localhost:20121" + alias)
+            .replayChannel("aeron:udp?endpoint=localhost:0" + alias);
+
+        context.conclude();
+
+        final ArgumentCaptor<String> labelCaptor = ArgumentCaptor.forClass(String.class);
+        verify(aeron, times(4)).addCounter(anyInt(), labelCaptor.capture());
+        for (final String label : labelCaptor.getAllValues())
+        {
+            assertEquals(MAX_LABEL_LENGTH, label.length());
+        }
     }
 
     @ParameterizedTest
