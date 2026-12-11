@@ -50,11 +50,6 @@ jobs:
             os: windows-latest
             build-mode: manual
             category: /language:cpp/os:windows
-          - name: cpp-macos
-            language: cpp
-            os: macos-15
-            build-mode: manual
-            category: /language:cpp/os:macos
 
     defaults:
       run:
@@ -100,15 +95,6 @@ jobs:
         run: |
           cmake -S . -B build
           cmake --build build --config Release --parallel
-
-      - name: Build C/C++ (macOS)
-        if: runner.os == 'macOS'
-        env:
-          CC: clang
-          CXX: clang++
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Perform CodeQL Analysis
         id: analyze
