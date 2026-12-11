@@ -873,7 +873,7 @@ int aeron_buffer_claim_commit(aeron_buffer_claim_t *buffer_claim)
 
 int aeron_buffer_claim_abort(aeron_buffer_claim_t *buffer_claim)
 {
-    if (NULL != buffer_claim)
+    if (NULL != buffer_claim && NULL != buffer_claim->frame_header)
     {
         aeron_data_header_t *data_header = (aeron_data_header_t *)buffer_claim->frame_header;
 
