@@ -499,6 +499,14 @@ TEST_F(PublicationTest, tryClaimMaxPayloadSize)
     EXPECT_EQ(MAX_PAYLOAD_SIZE, buffer_claim.length);
 }
 
+TEST_F(PublicationTest, commitAndAbortOfAnUnclaimedBufferClaimDoNothing)
+{
+    aeron_buffer_claim_t buffer_claim = {};
+
+    EXPECT_EQ(0, aeron_buffer_claim_commit(&buffer_claim));
+    EXPECT_EQ(0, aeron_buffer_claim_abort(&buffer_claim));
+}
+
 TEST_F(PublicationTest, offerErrorIfPublicationIsNull)
 {
     const char *payload = "Aeron is awesome!";
