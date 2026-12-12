@@ -3769,6 +3769,57 @@ TEST_P(AeronCArchiveParamTest, shouldStartBoundedReplayWithResponseChannel)
     EXPECT_EQ(halfway_position, aeron_image_position(image));
 }
 
+static void count_receive_channel_status_counters(
+    int64_t value,
+    int32_t id,
+    int32_t type_id,
+    const uint8_t *key,
+    size_t key_length,
+    const char *label,
+    size_t label_length,
+    void *clientd)
+{
+    if (AERON_COUNTER_RECEIVE_CHANNEL_STATUS_TYPE_ID == type_id &&
+        std::string(label, label_length).find("control=localhost:10002") != std::string::npos)
+    {
+        (*static_cast<int *>(clientd))++;
+    }
+}
+
+TEST_F(AeronCArchiveTest, shouldCloseReplaySubscriptionWhenReplayWithResponseChannelFails)
+{
+    const char *replay_channel = "aeron:udp?control-mode=response|control=localhost:10002";
+
+    connect();
+
+    aeron_archive_replay_params_t replay_params;
+    aeron_archive_replay_params_init(&replay_params);
+
+    aeron_subscription_t *subscription = nullptr;
+    ASSERT_EQ(-1, aeron_archive_replay(
+        &subscription,
+        m_archive,
+        INT64_C(987654321),
+        replay_channel,
+        m_replayStreamId,
+        &replay_params));
+    EXPECT_EQ(-AERON_ARCHIVE_ERROR_CODE_UNKNOWN_RECORDING, aeron_errcode());
+    EXPECT_EQ(nullptr, subscription);
+
+    m_counters_reader = aeron_counters_reader(m_aeron);
+    const int64_t deadline_ms = aeron_epoch_clock() + 5000;
+    int count;
+    do
+    {
+        idle();
+        count = 0;
+        aeron_counters_reader_foreach_counter(m_counters_reader, count_receive_channel_status_counters, &count);
+    }
+    while (0 != count && aeron_epoch_clock() < deadline_ms);
+
+    EXPECT_EQ(0, count);
+}
+
 TEST_F(AeronCArchiveTest, shouldDisconnectAfterStopAllReplays)
 {
     const char *response_channel = "aeron:udp?control-mode=response|control=localhost:10002";
