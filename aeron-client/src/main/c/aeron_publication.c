@@ -106,21 +106,21 @@ int aeron_publication_close(
     return 0;
 }
 
-static int64_t aeron_publication_get_and_add_raw_tail(volatile int64_t *addr, size_t aligned_length)
+static inline int64_t aeron_publication_get_and_add_raw_tail(volatile int64_t *addr, size_t aligned_length)
 {
     int64_t result;
     AERON_GET_AND_ADD_INT64(result, *addr, (int64_t)aligned_length);
     return result;
 }
 
-static int64_t aeron_publication_raw_tail_volatile(volatile int64_t *addr)
+static inline int64_t aeron_publication_raw_tail_volatile(volatile int64_t *addr)
 {
     int64_t raw_tail;
     AERON_GET_ACQUIRE(raw_tail, *addr);
     return raw_tail;
 }
 
-static void aeron_publication_header_write(
+static inline void aeron_publication_header_write(
     aeron_publication_t *publication,
     aeron_mapped_buffer_t *term_buffer,
     int32_t offset,
@@ -168,6 +168,20 @@ static int64_t aeron_publication_handle_end_of_log_condition(
     aeron_logbuffer_rotate_log(publication->log_meta_data, term_count, term_id);
 
     return AERON_PUBLICATION_ADMIN_ACTION;
+}
+
+static inline int aeron_publication_check_length(size_t length, size_t max_length)
+{
+    if (length > max_length)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "invalid length: %" PRIu64 " max allowed length is %" PRIu64,
+            (uint64_t)length,
+            (uint64_t)max_length);
+        return AERON_PUBLICATION_ERROR;
+    }
+    return 0;
 }
 
 static int64_t aeron_publication_claim(
@@ -479,6 +493,12 @@ int64_t aeron_publication_offer(
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_publication_check_length(length, publication->max_message_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_count = aeron_logbuffer_active_term_count(publication->log_meta_data);
         const size_t index = aeron_logbuffer_index_by_term_count(term_count);
@@ -510,16 +530,6 @@ int64_t aeron_publication_offer(
             }
             else
             {
-                if (length > publication->max_message_length)
-                {
-                    AERON_SET_ERR(
-                        EINVAL,
-                        "aeron_publication_offer: length=%" PRIu64 " > max_message_length=%" PRIu64,
-                        (uint64_t)length,
-                        (uint64_t)publication->max_message_length);
-                    return AERON_PUBLICATION_ERROR;
-                }
-
                 new_position = aeron_publication_append_fragmented_message(
                     publication,
                     &publication->log_buffer->mapped_raw_log.term_buffers[index],
@@ -569,6 +579,12 @@ int64_t aeron_publication_offerv(
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_publication_check_length(length, publication->max_message_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_count = aeron_logbuffer_active_term_count(publication->log_meta_data);
         const size_t index = aeron_logbuffer_index_by_term_count(term_count);
@@ -601,16 +617,6 @@ int64_t aeron_publication_offerv(
             }
             else
             {
-                if (length > publication->max_message_length)
-                {
-                    AERON_SET_ERR(
-                        EINVAL,
-                        "aeron_publication_offerv: length=%" PRIu64 " > max_message_length=%" PRIu64,
-                        (uint64_t)length,
-                        (uint64_t)publication->max_message_length);
-                    return AERON_PUBLICATION_ERROR;
-                }
-
                 new_position = aeron_publication_append_fragmented_messagev(
                     publication,
                     &publication->log_buffer->mapped_raw_log.term_buffers[index],
@@ -644,20 +650,17 @@ int64_t aeron_publication_try_claim(aeron_publication_t *publication, size_t len
             AERON_NULL_STR(buffer_claim));
         return AERON_PUBLICATION_ERROR;
     }
-    else if (length > publication->max_payload_length)
-    {
-        AERON_SET_ERR(
-            EINVAL,
-            "aeron_publication_try_claim: length=%" PRIu64 " > max_payload_length=%" PRIu64,
-            (uint64_t)length,
-            (uint64_t)publication->max_payload_length);
-        return AERON_PUBLICATION_ERROR;
-    }
 
     bool is_closed;
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_publication_check_length(length, publication->max_payload_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_count = aeron_logbuffer_active_term_count(publication->log_meta_data);
         const size_t index = aeron_logbuffer_index_by_term_count(term_count);
