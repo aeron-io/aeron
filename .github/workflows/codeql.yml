@@ -91,7 +91,7 @@ jobs:
         uses: github/codeql-action/autobuild@95e58e9a2cdfd71adc6e0353d5c52f41a045d225 # v4.35.2
 
       - name: Build C/C++ (Windows)
-        if: runner.os == 'Windows'
+        if: matrix.build-mode == 'manual'
         run: |
           cmake -S . -B build
           cmake --build build --config Release --parallel
