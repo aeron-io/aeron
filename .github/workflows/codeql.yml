@@ -119,7 +119,7 @@ jobs:
           input: sarif-results/${{ matrix.language }}.sarif
           output: sarif-results/${{ matrix.language }}.sarif
 
-      # MSVC drops GoogleTest's unused attribute, so its test registration functions look unused.
+      # Remove MSVC-only false positives from GoogleTest's INSTANTIATE_TEST_SUITE_P.
       - name: Filter GoogleTest results (Windows)
         if: runner.os == 'Windows'
         run: |
