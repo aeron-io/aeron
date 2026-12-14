@@ -18,6 +18,7 @@ package io.aeron;
 import org.agrona.DirectBuffer;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Vector into a {@link DirectBuffer} to be used for gathering IO as and offset and length.
@@ -44,9 +45,7 @@ public final class DirectBufferVector
      */
     public DirectBufferVector(final DirectBuffer buffer, final int offset, final int length)
     {
-        this.buffer = buffer;
-        this.offset = offset;
-        this.length = length;
+        reset(buffer, offset, length);
     }
 
     /**
@@ -59,6 +58,8 @@ public final class DirectBufferVector
      */
     public DirectBufferVector reset(final DirectBuffer buffer, final int offset, final int length)
     {
+        Objects.checkFromIndexSize(offset, length, buffer.capacity());
+
         this.buffer = buffer;
         this.offset = offset;
         this.length = length;
@@ -133,30 +134,6 @@ public final class DirectBufferVector
     }
 
     /**
-     * Ensure the vector is valid for the buffer.
-     *
-     * @throws NullPointerException if the buffer is null.
-     * @throws IllegalArgumentException if the offset is out of range for the buffer.
-     * @throws IllegalArgumentException if the length is out of range for the buffer.
-     * @return this for a fluent API.
-     */
-    public DirectBufferVector validate()
-    {
-        final int capacity = buffer.capacity();
-        if (offset < 0 || offset >= capacity)
-        {
-            throw new IllegalArgumentException("offset=" + offset + " capacity=" + capacity);
-        }
-
-        if (length < 0 || length > (capacity - offset))
-        {
-            throw new IllegalArgumentException("offset=" + offset + " capacity=" + capacity + " length=" + length);
-        }
-
-        return this;
-    }
-
-    /**
      * {@inheritDoc}
      */
     @Override
@@ -180,7 +157,6 @@ public final class DirectBufferVector
         int messageLength = 0;
         for (final DirectBufferVector vector : vectors)
         {
-            vector.validate();
             messageLength += vector.length;
 
             if (messageLength < 0)

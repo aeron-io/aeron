@@ -22,9 +22,32 @@ import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.concurrent.status.ReadablePosition;
 
-import static io.aeron.logbuffer.FrameDescriptor.*;
-import static io.aeron.logbuffer.LogBufferDescriptor.*;
-import static io.aeron.protocol.DataHeaderFlyweight.*;
+import static io.aeron.logbuffer.FrameDescriptor.BEGIN_FRAG_FLAG;
+import static io.aeron.logbuffer.FrameDescriptor.END_FRAG_FLAG;
+import static io.aeron.logbuffer.FrameDescriptor.FRAME_ALIGNMENT;
+import static io.aeron.logbuffer.FrameDescriptor.PADDING_FRAME_TYPE;
+import static io.aeron.logbuffer.FrameDescriptor.frameFlags;
+import static io.aeron.logbuffer.FrameDescriptor.frameLengthOrdered;
+import static io.aeron.logbuffer.FrameDescriptor.frameType;
+import static io.aeron.logbuffer.FrameDescriptor.isFrameAligned;
+import static io.aeron.logbuffer.LogBufferDescriptor.TERM_TAIL_COUNTERS_OFFSET;
+import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCount;
+import static io.aeron.logbuffer.LogBufferDescriptor.activeTermCountOrdered;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeFragmentedFrameLength;
+import static io.aeron.logbuffer.LogBufferDescriptor.computeTermBeginPosition;
+import static io.aeron.logbuffer.LogBufferDescriptor.indexByTermCount;
+import static io.aeron.logbuffer.LogBufferDescriptor.initialiseTailWithTermId;
+import static io.aeron.logbuffer.LogBufferDescriptor.nextPartitionIndex;
+import static io.aeron.logbuffer.LogBufferDescriptor.packTail;
+import static io.aeron.logbuffer.LogBufferDescriptor.rawTail;
+import static io.aeron.protocol.DataHeaderFlyweight.HDR_TYPE_DATA;
+import static io.aeron.protocol.DataHeaderFlyweight.HEADER_LENGTH;
+import static io.aeron.protocol.DataHeaderFlyweight.RESERVED_VALUE_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.SESSION_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.STREAM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_OFFSET_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TYPE_FIELD_OFFSET;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
 import static org.agrona.BitUtil.align;
@@ -159,7 +182,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
     /**
      * Immediately revoke and {@link #close()} the publication.
-     *
+     * <p>
      * Revoking disposes of resources as soon as possible. On the publication side the log buffer won't linger,
      * while on the subscription side the image will go unavailable without requiring all data to be drained.
      * Hence, it should be used only when it's known that all subscribers have received all the data,
@@ -242,9 +265,10 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -253,13 +277,11 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 if (length <= maxPayloadLength)
                 {
-                    checkPositiveLength(length);
                     result = appendUnfragmentedMessage(
                         tailCounterOffset, termBuffer, buffer, offset, length, reservedValueSupplier);
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, buffer, offset, length, reservedValueSupplier);
                 }
@@ -301,10 +323,11 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            final int length = validateAndComputeLength(lengthOne, lengthTwo);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-            final int length = validateAndComputeLength(lengthOne, lengthTwo);
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -313,7 +336,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
                 if (length <= maxPayloadLength)
                 {
-                    checkPositiveLength(length);
                     result = appendUnfragmentedMessage(
                         termBuffer,
                         tailCounterOffset,
@@ -323,7 +345,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer,
                         tailCounterOffset,
@@ -355,14 +376,15 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     @Override
     public long offer(final DirectBufferVector[] vectors, final ReservedValueSupplier reservedValueSupplier)
     {
-        final int length = DirectBufferVector.validateAndComputeLength(vectors);
         long newPosition = CLOSED;
 
         if (!isClosed)
         {
+            final int length = DirectBufferVector.validateAndComputeLength(vectors);
+            checkLength(length, maxMessageLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -376,7 +398,6 @@ public final class ExclusivePublication extends ExclusivePublicationValues
                 }
                 else
                 {
-                    checkMaxMessageLength(length);
                     result = appendFragmentedMessage(
                         termBuffer, tailCounterOffset, vectors, length, reservedValueSupplier);
                 }
@@ -430,14 +451,13 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     @Override
     public long tryClaim(final int length, final BufferClaim bufferClaim)
     {
-        checkPayloadLength(length);
         long newPosition = CLOSED;
-
         if (!isClosed)
         {
+            checkLength(length, maxPayloadLength);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
-
             if (position < limit)
             {
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
@@ -465,21 +485,16 @@ public final class ExclusivePublication extends ExclusivePublicationValues
      */
     public long appendPadding(final int length)
     {
-        if (length > maxFramedLength)
-        {
-            throw new IllegalArgumentException(
-                "padding exceeds maxFramedLength of " + maxFramedLength + ", length=" + length);
-        }
-
         long newPosition = CLOSED;
         if (!isClosed)
         {
+            checkLength(length, maxFramedLength - HEADER_LENGTH);
+
             final long limit = positionLimit.getVolatile();
             final long position = termBeginPosition + termOffset;
 
             if (position < limit)
             {
-                checkPositiveLength(length);
                 final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
                 final UnsafeBuffer termBuffer = termBuffers[activePartitionIndex];
                 final int result = appendPadding(termBuffer, tailCounterOffset, length);
@@ -519,17 +534,20 @@ public final class ExclusivePublication extends ExclusivePublicationValues
 
         if (termOffset >= termBufferLength)
         {
+            if ((termBeginPosition + termBufferLength) >= maxPossiblePosition)
+            {
+                return MAX_POSITION_EXCEEDED;
+            }
             rotateTerm();
         }
+
+        validateBlock(buffer, offset, length);
 
         final long limit = positionLimit.getVolatile();
         final long position = termBeginPosition + termOffset;
 
         if (position < limit)
         {
-            checkBlockLength(length);
-            checkFirstFrame(buffer, offset);
-
             final int tailCounterOffset = TERM_TAIL_COUNTERS_OFFSET + (activePartitionIndex * SIZE_OF_LONG);
             final UnsafeBuffer termBuffer = termBuffers[activePartitionIndex];
             final int result = appendBlock(termBuffer, tailCounterOffset, buffer, offset, length);
@@ -542,18 +560,22 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
     }
 
-    private void checkBlockLength(final int length)
+    private void validateBlock(final MutableDirectBuffer buffer, final int offset, final int length)
     {
         final int remaining = termBufferLength - termOffset;
-        if (length > remaining)
+        if (length < HEADER_LENGTH || length > remaining)
         {
             throw new IllegalArgumentException(
-                "invalid block length " + length + ", remaining space in term is " + remaining);
+                "invalid block length: " + length + " remaining space in term is " + remaining);
         }
-    }
 
-    private void checkFirstFrame(final MutableDirectBuffer buffer, final int offset)
-    {
+        if (!isFrameAligned(length))
+        {
+            throw new IllegalArgumentException(
+                "invalid block length: " + length + " is not a multiple of FRAME_ALIGNMENT=" +
+                    FRAME_ALIGNMENT);
+        }
+
         final int frameType = HDR_TYPE_DATA;
         final int blockTermOffset = buffer.getInt(offset + TERM_OFFSET_FIELD_OFFSET, LITTLE_ENDIAN);
         final int blockSessionId = buffer.getInt(offset + SESSION_ID_FIELD_OFFSET, LITTLE_ENDIAN);
@@ -634,14 +656,13 @@ public final class ExclusivePublication extends ExclusivePublicationValues
     {
         final int frameLength = length + HEADER_LENGTH;
         final int alignedLength = align(frameLength, FRAME_ALIGNMENT);
-        final int termLength = termBuffer.capacity();
 
         int resultingOffset = termOffset + alignedLength;
         logMetaDataBuffer.putLongRelease(tailCounterOffset, packTail(termId, resultingOffset));
 
-        if (resultingOffset > termLength)
+        if (resultingOffset > termBufferLength)
         {
-            resultingOffset = handleEndOfLog(termBuffer, termLength);
+            resultingOffset = handleEndOfLog(termBuffer, termBufferLength);
         }
         else
         {
