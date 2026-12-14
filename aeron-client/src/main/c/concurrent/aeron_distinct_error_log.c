@@ -77,12 +77,17 @@ void aeron_distinct_error_log_close(aeron_distinct_error_log_t *log)
 }
 
 static aeron_distinct_observation_t *aeron_distinct_error_log_find_observation(
-    aeron_distinct_observation_t *observations, size_t num_observations, int error_code, const char *description)
+    aeron_distinct_observation_t *observations,
+    size_t num_observations,
+    int error_code,
+    const char *description,
+    size_t description_length)
 {
     for (size_t i = 0; i < num_observations; i++)
     {
         if (observations[i].error_code == error_code &&
-            strncmp(observations[i].description, description, observations[i].description_length) == 0)
+            observations[i].description_length == description_length &&
+            strncmp(observations[i].description, description, description_length) == 0)
         {
             return &observations[i];
         }
@@ -172,7 +177,7 @@ int aeron_distinct_error_log_record(aeron_distinct_error_log_t *log, int error_c
     aeron_distinct_error_log_observation_list_t *list = log->observation_list;
     size_t num_observations = (size_t)list->num_observations;
     aeron_distinct_observation_t *observation = aeron_distinct_error_log_find_observation(
-        list->observations, num_observations, error_code, description);
+        list->observations, num_observations, error_code, description, strlen(description));
 
     if (NULL == observation)
     {
