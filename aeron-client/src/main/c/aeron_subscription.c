@@ -15,6 +15,7 @@
  */
 
 #include <errno.h>
+#include <stdio.h>
 
 #include "aeron_subscription.h"
 #include "aeron_image.h"
@@ -698,7 +699,26 @@ int aeron_subscription_try_resolve_channel_endpoint_port(
             int resolve_result = aeron_subscription_resolved_endpoint(subscription, resolved_endpoint, sizeof(resolved_endpoint));
             if (0 < resolve_result)
             {
-                temp_uri.params.udp.endpoint = resolved_endpoint;
+                char endpoint[AERON_URI_MAX_LENGTH];
+                const char *resolved_port = strrchr(resolved_endpoint, ':');
+
+                if (NULL != resolved_port)
+                {
+                    const char *wildcard_endpoint = temp_uri.params.udp.endpoint;
+                    snprintf(
+                        endpoint,
+                        sizeof(endpoint),
+                        "%.*s%s",
+                        (int)(strlen(wildcard_endpoint) - 2),
+                        wildcard_endpoint,
+                        resolved_port);
+                    temp_uri.params.udp.endpoint = endpoint;
+                }
+                else
+                {
+                    temp_uri.params.udp.endpoint = resolved_endpoint;
+                }
+
                 result = aeron_uri_sprint(&temp_uri, uri, uri_len);
             }
             else if (0 == resolve_result)
