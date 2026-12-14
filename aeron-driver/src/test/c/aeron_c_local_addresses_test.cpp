@@ -187,6 +187,37 @@ TEST_F(CLocalAddressesTest, shouldGetIPv6AddressForSubscription)
     }
 }
 
+TEST_F(CLocalAddressesTest, shouldKeepEndpointHostWhenResolvingWildcardPort)
+{
+    std::atomic<bool> subscriptionClosedFlag(false);
+    aeron_async_add_subscription_t *async = nullptr;
+    aeron_subscription_t *subscription;
+
+    ASSERT_TRUE(connect());
+
+    ASSERT_EQ(aeron_async_add_subscription(
+        &async, m_aeron, "aeron:udp?endpoint=localhost:0", STREAM_ID, nullptr, nullptr, nullptr, nullptr), 0);
+    ASSERT_TRUE((subscription = awaitSubscriptionOrError(async))) << aeron_errmsg();
+
+    ASSERT_EQ(1, aeron_subscription_resolved_endpoint(
+        subscription, reinterpret_cast<char *>(m_buffers[0]), sizeof(m_buffers[0])));
+    const std::string resolvedEndpoint = std::string(reinterpret_cast<char *>(m_buffers[0]));
+    const std::string resolvedPort = resolvedEndpoint.substr(resolvedEndpoint.rfind(':'));
+
+    char uriWithResolvedEndpoint[1024] = { 0 };
+    ASSERT_LT(0, aeron_subscription_try_resolve_channel_endpoint_port(
+        subscription, uriWithResolvedEndpoint, sizeof(uriWithResolvedEndpoint)));
+
+    ASSERT_THAT(std::string(uriWithResolvedEndpoint), testing::HasSubstr("endpoint=localhost" + resolvedPort));
+
+    aeron_subscription_close(subscription, setFlagOnClose, &subscriptionClosedFlag);
+
+    while (!subscriptionClosedFlag)
+    {
+        std::this_thread::yield();
+    }
+}
+
 TEST_F(CLocalAddressesTest, shouldGetOriginalAddressWhenNoWildcardSpecified)
 {
     std::atomic<bool> subscriptionClosedFlag(false);
