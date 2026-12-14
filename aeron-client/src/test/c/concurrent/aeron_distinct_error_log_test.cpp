@@ -141,6 +141,31 @@ TEST_F(DistinctErrorLogTest, shouldRecordTwoDistinctObservations)
     EXPECT_EQ(aeron_distinct_error_log_num_observations(&m_log), (size_t)2);
 }
 
+TEST_F(DistinctErrorLogTest, shouldRecordDistinctObservationWhenDescriptionStartsWithAnExistingDescription)
+{
+    ASSERT_EQ(aeron_distinct_error_log_init(&m_log, m_buffer.data(), m_buffer.size(), clock), 0);
+
+    auto *entry = (aeron_error_log_entry_t *)(m_log.buffer);
+
+    EXPECT_EQ(aeron_distinct_error_log_record(&m_log, 1, "description"), 0);
+    clock_value++;
+    EXPECT_EQ(aeron_distinct_error_log_record(&m_log, 1, "description 1"), 0);
+
+    EXPECT_EQ(entry->first_observation_timestamp, 7);
+    EXPECT_EQ(entry->observation_count, 1);
+    EXPECT_EQ(entry->last_observation_timestamp, 7);
+
+    size_t length = AERON_ALIGN(entry->length, AERON_ERROR_LOG_RECORD_ALIGNMENT);
+    entry = (aeron_error_log_entry_t *)(m_log.buffer + length);
+
+    EXPECT_EQ(entry->first_observation_timestamp, 8);
+    EXPECT_EQ(entry->length, (int32_t)(AERON_ERROR_LOG_HEADER_LENGTH + strlen("description 1")));
+    EXPECT_EQ(entry->observation_count, 1);
+    EXPECT_EQ(entry->last_observation_timestamp, 8);
+
+    EXPECT_EQ(aeron_distinct_error_log_num_observations(&m_log), (size_t)2);
+}
+
 static void error_log_reader_no_entries(
     int32_t observation_count,
     int64_t first_observation_timestamp,
