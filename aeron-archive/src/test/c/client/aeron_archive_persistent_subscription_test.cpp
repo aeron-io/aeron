@@ -2660,6 +2660,7 @@ TEST_F(AeronArchivePersistentSubscriptionTest, fallbackFromLiveFailsWhenRecordin
         poller,
         [&] { return capture.messages().size() == liveOnlyMessages.size(); });
 
+    const int error_count_before_failure = listener.error_count;
     aeron_exclusive_publication_close(persistent_publication.publication(), nullptr, nullptr);
 
     executeUntil(
@@ -2669,6 +2670,14 @@ TEST_F(AeronArchivePersistentSubscriptionTest, fallbackFromLiveFailsWhenRecordin
 
     ASSERT_NE(std::string::npos,
         listener.last_error_message.find("earlier than last observed live position"));
+    ASSERT_EQ(error_count_before_failure + 1, listener.error_count);
+
+    int failure_errcode = 0;
+    const char *failure_message = nullptr;
+    ASSERT_TRUE(aeron_archive_persistent_subscription_failure_reason(
+        persistent_subscription, &failure_errcode, &failure_message));
+    EXPECT_EQ(EINVAL, failure_errcode);
+    EXPECT_STREQ(listener.last_error_message.c_str(), failure_message);
 
     ps_guard.release();
     ASSERT_EQ(0, aeron_archive_persistent_subscription_close(persistent_subscription)) << aeron_errmsg();

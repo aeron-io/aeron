@@ -1235,21 +1235,18 @@ static bool aeron_archive_persistent_subscription_validate_descriptor(
         {
             aeron_archive_persistent_subscription_transition(persistent_subscription, FAILED);
 
-            if (NULL != persistent_subscription->listener.on_error)
-            {
-                char message[256];
-                snprintf(message, sizeof(message),
-                    "recording %" PRIi64 " stopped at position=%" PRIi64
-                    " which is earlier than last observed live position=%" PRIi64,
-                    persistent_subscription->context->recording_id,
-                    req->stop_position,
-                    persistent_subscription->last_observed_live_position);
+            char message[256];
+            snprintf(message, sizeof(message),
+                "recording %" PRIi64 " stopped at position=%" PRIi64
+                " which is earlier than last observed live position=%" PRIi64,
+                persistent_subscription->context->recording_id,
+                req->stop_position,
+                persistent_subscription->last_observed_live_position);
 
-                persistent_subscription->listener.on_error(
-                    persistent_subscription->listener.clientd,
-                    EINVAL,
-                    message);
-            }
+            aeron_archive_persistent_subscription_on_terminal_error(
+                persistent_subscription,
+                EINVAL,
+                message);
 
             return false;
         }
