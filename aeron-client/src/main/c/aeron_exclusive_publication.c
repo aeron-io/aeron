@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-#include <errno.h>
 #include <inttypes.h>
 
 #include "aeronc.h"
@@ -67,7 +66,21 @@ static inline int32_t aeron_handle_end_of_log_condition(
         AERON_SET_RELEASE(header->frame_header.frame_length, padding_length);
     }
 
-    return -2;
+    return AERON_PUBLICATION_BACK_PRESSURED;
+}
+
+static inline int aeron_exclusive_publication_check_length(size_t length, size_t max_length)
+{
+    if (length > max_length)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "invalid length: %" PRIu64 " max allowed length is %" PRIu64,
+            (uint64_t)length,
+            (uint64_t)max_length);
+        return AERON_PUBLICATION_ERROR;
+    }
+    return 0;
 }
 
 static inline int32_t aeron_append_unfragmented_message(
@@ -471,10 +484,10 @@ int aeron_exclusive_publication_create(
     _publication->revoke_on_close = false;
 
     _publication->max_possible_position = ((int64_t)term_length << 31);
-    _publication->max_payload_length = (size_t)(_publication->log_meta_data->mtu_length - AERON_DATA_HEADER_LENGTH);
+    _publication->max_payload_length = _publication->log_meta_data->mtu_length - AERON_DATA_HEADER_LENGTH;
     _publication->max_message_length = aeron_compute_max_message_length(term_length);
-    _publication->max_fragmented_message_length = aeron_logbuffer_compute_fragmented_length(
-        _publication->max_message_length, _publication->max_payload_length);
+    _publication->max_fragmented_message_length =
+        aeron_logbuffer_compute_fragmented_length(_publication->max_message_length, _publication->max_payload_length);
     _publication->term_buffer_length = (int32_t)term_length;
 
     *publication = _publication;
@@ -555,6 +568,12 @@ int64_t aeron_exclusive_publication_offer(
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_exclusive_publication_check_length(length, publication->max_message_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_offset = publication->term_offset;
         const int64_t position = publication->term_begin_position + term_offset;
@@ -579,16 +598,6 @@ int64_t aeron_exclusive_publication_offer(
             }
             else
             {
-                if (length > publication->max_message_length)
-                {
-                    AERON_SET_ERR(
-                        EINVAL,
-                        "aeron_exclusive_publication_offer: length=%" PRIu64 " > max_message_length=%" PRIu64,
-                        (uint64_t)length,
-                        (uint64_t)publication->max_message_length);
-                    return AERON_PUBLICATION_ERROR;
-                }
-
                 resulting_offset = aeron_append_fragmented_message(
                     &publication->log_buffer->mapped_raw_log.term_buffers[index],
                     &publication->log_meta_data->term_tail_counters[index],
@@ -633,16 +642,22 @@ int64_t aeron_exclusive_publication_offerv(
         return AERON_PUBLICATION_ERROR;
     }
 
-    size_t length = 0;
-    for (size_t i = 0; i < iovcnt; i++)
-    {
-        length += iov[i].iov_len;
-    }
-
     bool is_closed;
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        size_t length = 0;
+        for (size_t i = 0; i < iovcnt; i++)
+        {
+            length += iov[i].iov_len;
+        }
+
+        if (aeron_exclusive_publication_check_length(length, publication->max_message_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_offset = publication->term_offset;
         const int64_t position = publication->term_begin_position + term_offset;
@@ -667,16 +682,6 @@ int64_t aeron_exclusive_publication_offerv(
             }
             else
             {
-                if (length > publication->max_message_length)
-                {
-                    AERON_SET_ERR(
-                        EINVAL,
-                        "aeron_exclusive_publication_offerv: length=%" PRIu64 " > max_message_length=%" PRIu64,
-                        (uint64_t)length,
-                        (uint64_t)publication->max_message_length);
-                    return AERON_PUBLICATION_ERROR;
-                }
-
                 resulting_offset = aeron_append_fragmented_messagev(
                     &publication->log_buffer->mapped_raw_log.term_buffers[index],
                     &publication->log_meta_data->term_tail_counters[index],
@@ -716,20 +721,17 @@ int64_t aeron_exclusive_publication_try_claim(
             AERON_NULL_STR(buffer_claim));
         return AERON_PUBLICATION_ERROR;
     }
-    else if (length > publication->max_payload_length)
-    {
-        AERON_SET_ERR(
-            EINVAL,
-            "aeron_exclusive_publication_try_claim: length=%" PRIu64 " > max_payload_length=%" PRIu64,
-            (uint64_t)length,
-            (uint64_t)publication->max_payload_length);
-        return AERON_PUBLICATION_ERROR;
-    }
 
     bool is_closed;
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_exclusive_publication_check_length(length, publication->max_payload_length) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_offset = publication->term_offset;
         const int64_t position = publication->term_begin_position + term_offset;
@@ -764,17 +766,10 @@ int64_t aeron_exclusive_publication_append_padding(aeron_exclusive_publication_t
 
     if (NULL == publication)
     {
-        AERON_SET_ERR(EINVAL, "%s", "publication is NULL");
-        return AERON_PUBLICATION_ERROR;
-    }
-
-    if (length > publication->max_fragmented_message_length)
-    {
         AERON_SET_ERR(
             EINVAL,
-            "padding exceeds maxFramedLength of %" PRIu64 ", length=%" PRIu64,
-            (uint64_t)publication->max_fragmented_message_length,
-            (uint64_t)length);
+            "Parameters must not be null, publication: %s",
+            AERON_NULL_STR(publication));
         return AERON_PUBLICATION_ERROR;
     }
 
@@ -782,6 +777,13 @@ int64_t aeron_exclusive_publication_append_padding(aeron_exclusive_publication_t
     AERON_GET_ACQUIRE(is_closed, publication->is_closed);
     if (!is_closed)
     {
+        if (aeron_exclusive_publication_check_length(
+            length, publication->max_fragmented_message_length - AERON_DATA_HEADER_LENGTH) < 0)
+        {
+            AERON_APPEND_ERR("%s", "");
+            return AERON_PUBLICATION_ERROR;
+        }
+
         const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
         const int32_t term_offset = publication->term_offset;
         const int64_t position = publication->term_begin_position + term_offset;
@@ -809,18 +811,66 @@ int64_t aeron_exclusive_publication_append_padding(aeron_exclusive_publication_t
     return new_position;
 }
 
+static int aeron_exclusive_publication_validate_block(
+    aeron_exclusive_publication_t *publication, const uint8_t *buffer, size_t length)
+{
+    if (length < AERON_DATA_HEADER_LENGTH ||
+        length > (size_t)(publication->term_buffer_length - publication->term_offset))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "invalid block length: %" PRIu64 " remaining space in term is %" PRIu64,
+            (uint64_t)length,
+            (uint64_t)(publication->term_buffer_length - publication->term_offset));
+        return -1;
+    }
+
+    if (!AERON_IS_ALIGNED(length, AERON_FRAME_ALIGNMENT))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "invalid block length: %" PRIu64 " is not a multiple of FRAME_ALIGNMENT=%" PRIu8,
+            (uint64_t)length,
+            AERON_FRAME_ALIGNMENT);
+        return -1;
+    }
+
+    aeron_data_header_t *first_frame = (aeron_data_header_t *)buffer;
+    if (first_frame->term_offset != publication->term_offset ||
+        first_frame->session_id != publication->session_id ||
+        first_frame->stream_id != publication->stream_id ||
+        first_frame->term_id != publication->term_id ||
+        first_frame->frame_header.type != AERON_HDR_TYPE_DATA)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "improperly formatted block:"
+            " term_offset=%" PRId32 " (expected=%" PRId32 "),"
+            " session_id=%" PRId32 " (expected=%" PRId32 "),"
+            " stream_id=%" PRId32 " (expected=%" PRId32 "),"
+            " term_id=%" PRId32 " (expected=%" PRId32 "),"
+            " frame_type=%" PRId32 " (expected=%" PRId32 ")",
+            first_frame->term_offset, publication->term_offset,
+            first_frame->session_id, publication->session_id,
+            first_frame->stream_id, publication->stream_id,
+            first_frame->term_id, publication->term_id,
+            first_frame->frame_header.type, AERON_HDR_TYPE_DATA);
+        return -1;
+    }
+
+    return 0;
+}
+
 int64_t aeron_exclusive_publication_offer_block(
     aeron_exclusive_publication_t *publication, const uint8_t *buffer, size_t length)
 {
-    if (NULL == publication)
+    if (NULL == publication || NULL == buffer)
     {
-        AERON_SET_ERR(EINVAL, "%s", "aeron_exclusive_publication_offer_block(NULL)");
-        return AERON_PUBLICATION_ERROR;
-    }
-
-    if (NULL == buffer)
-    {
-        AERON_SET_ERR(EINVAL, "%s", "aeron_exclusive_publication_offer_block buffer is NULL");
+        AERON_SET_ERR(
+            EINVAL,
+            "Parameters must not be null, publication: %s, buffer: %s",
+            AERON_NULL_STR(publication),
+            AERON_NULL_STR(buffer));
         return AERON_PUBLICATION_ERROR;
     }
 
@@ -833,7 +883,17 @@ int64_t aeron_exclusive_publication_offer_block(
 
     if (publication->term_offset >= publication->term_buffer_length)
     {
+        if ((publication->term_begin_position + publication->term_buffer_length) >= publication->max_possible_position)
+        {
+            return AERON_PUBLICATION_MAX_POSITION_EXCEEDED;
+        }
         aeron_exclusive_publication_rotate_term(publication);
+    }
+
+    if (aeron_exclusive_publication_validate_block(publication, buffer, length) < 0)
+    {
+        AERON_APPEND_ERR("%s", "");
+        return AERON_PUBLICATION_ERROR;
     }
 
     const int64_t limit = aeron_counter_get_acquire(publication->position_limit);
@@ -843,40 +903,6 @@ int64_t aeron_exclusive_publication_offer_block(
 
     if (position < limit)
     {
-        aeron_data_header_t *first_frame = (aeron_data_header_t *)buffer;
-
-        if (length > (size_t)(publication->term_buffer_length - publication->term_offset))
-        {
-            AERON_SET_ERR(
-                EINVAL,
-                "aeron_exclusive_publication_offer_block: invalid block length %" PRIu64 ", remaining space in term is %" PRIu64,
-                (uint64_t)length,
-                (uint64_t)(publication->term_buffer_length - publication->term_offset));
-            return AERON_PUBLICATION_ERROR;
-        }
-
-        if (first_frame->term_offset != publication->term_offset ||
-            first_frame->session_id != publication->session_id ||
-            first_frame->stream_id != publication->stream_id ||
-            first_frame->term_id != publication->term_id ||
-            first_frame->frame_header.type != AERON_HDR_TYPE_DATA)
-        {
-            AERON_SET_ERR(
-                EINVAL,
-                "aeron_exclusive_publication_offer_block improperly formatted block:"
-                " term_offset=%" PRId32 " (expected=%" PRId32 "),"
-                " session_id=%" PRId32 " (expected=%" PRId32 "),"
-                " stream_id=%" PRId32 " (expected=%" PRId32 "),"
-                " term_id=%" PRId32 " (expected=%" PRId32 "),"
-                " frame_type=%" PRId32 " (expected=%" PRId32 ")",
-                first_frame->term_offset, publication->term_offset,
-                first_frame->session_id, publication->session_id,
-                first_frame->stream_id, publication->stream_id,
-                first_frame->term_id, publication->term_id,
-                first_frame->frame_header.type, AERON_HDR_TYPE_DATA);
-            return AERON_PUBLICATION_ERROR;
-        }
-
         int32_t result = aeron_append_block(
             &publication->log_buffer->mapped_raw_log.term_buffers[index],
             &publication->log_meta_data->term_tail_counters[index],
@@ -950,20 +976,14 @@ int aeron_exclusive_publication_constants(
 
 int64_t aeron_exclusive_publication_channel_status(aeron_exclusive_publication_t *publication)
 {
-    if (NULL != publication && !aeron_exclusive_publication_is_closed(publication))
+    if (NULL != publication &&
+        NULL != publication->channel_status_indicator &&
+        !aeron_exclusive_publication_is_closed(publication))
     {
-        if (AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED == publication->channel_status_indicator_id)
-        {
-            return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_ACTIVE;
-        }
+        int64_t value;
+        AERON_GET_ACQUIRE(value, *publication->channel_status_indicator);
 
-        if (NULL != publication->channel_status_indicator)
-        {
-            int64_t value;
-            AERON_GET_ACQUIRE(value, *publication->channel_status_indicator);
-
-            return value;
-        }
+        return value;
     }
 
     return AERON_COUNTER_CHANNEL_ENDPOINT_STATUS_NO_ID_ALLOCATED;
