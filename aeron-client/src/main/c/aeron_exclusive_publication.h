@@ -42,6 +42,7 @@ typedef struct aeron_exclusive_publication_stct
     int64_t max_possible_position;
     size_t max_payload_length;
     size_t max_message_length;
+    size_t max_fragmented_message_length;
     size_t position_bits_to_shift;
     int32_t initial_term_id;
     int32_t term_buffer_length;

@@ -473,6 +473,8 @@ int aeron_exclusive_publication_create(
     _publication->max_possible_position = ((int64_t)term_length << 31);
     _publication->max_payload_length = (size_t)(_publication->log_meta_data->mtu_length - AERON_DATA_HEADER_LENGTH);
     _publication->max_message_length = aeron_compute_max_message_length(term_length);
+    _publication->max_fragmented_message_length = aeron_logbuffer_compute_fragmented_length(
+        _publication->max_message_length, _publication->max_payload_length);
     _publication->term_buffer_length = (int32_t)term_length;
 
     *publication = _publication;
@@ -762,19 +764,17 @@ int64_t aeron_exclusive_publication_append_padding(aeron_exclusive_publication_t
 
     if (NULL == publication)
     {
-        AERON_SET_ERR(EINVAL, "%s", "aeron_exclusive_publication_append_padding(NULL)");
+        AERON_SET_ERR(EINVAL, "%s", "publication is NULL");
         return AERON_PUBLICATION_ERROR;
     }
 
-    const size_t max_framed_length = aeron_logbuffer_compute_fragmented_length(
-        publication->max_message_length, publication->max_payload_length);
-    if (length > max_framed_length)
+    if (length > publication->max_fragmented_message_length)
     {
         AERON_SET_ERR(
             EINVAL,
-            "aeron_exclusive_publication_append_padding: length=%" PRIu64 " > max_framed_length=%" PRIu64,
-            (uint64_t)length,
-            (uint64_t)max_framed_length);
+            "padding exceeds maxFramedLength of %" PRIu64 ", length=%" PRIu64,
+            (uint64_t)publication->max_fragmented_message_length,
+            (uint64_t)length);
         return AERON_PUBLICATION_ERROR;
     }
 
