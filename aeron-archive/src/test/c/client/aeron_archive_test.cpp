@@ -30,6 +30,7 @@ extern "C"
 #include "aeron_client.h"
 #include "aeron_counter.h"
 #include "aeron_counters.h"
+#include "aeron_image.h"
 #include "aeron_archive_client_error.h"
 #include "aeron_cnc_file_descriptor.h"
 #include "client/aeron_archive.h"
@@ -2213,6 +2214,87 @@ TEST_F(AeronCArchiveTest, shouldMergeFromReplayToLive)
 
     EXPECT_EQ(clientd.received, total_message_count);
     EXPECT_EQ(clientd.position, aeron_publication_position(publication));
+}
+
+TEST_F(AeronCArchiveTest, shouldReleaseImageRetainedByReplayMergeOnClose)
+{
+    const char *publication_channel =
+        "aeron:udp?control=localhost:23265|control-mode=dynamic|fc=tagged,g:99901/1,t:5s|term-length=65536";
+    const char *live_destination = "aeron:udp?endpoint=localhost:23267|control=localhost:23265";
+    const char *replay_destination = "aeron:udp?endpoint=localhost:0";
+    const size_t message_count = 10;
+
+    connect();
+
+    aeron_publication_t *publication = addPublication(publication_channel, m_recordingStreamId);
+    const std::string session_id_param = "session-id=" + std::to_string(aeron_publication_session_id(publication));
+    const std::string recording_channel =
+        "aeron:udp?endpoint=localhost:23266|control=localhost:23265|gtag=99901|" + session_id_param;
+    const std::string subscription_channel = "aeron:udp?control-mode=manual|" + session_id_param;
+    const std::string replay_channel = "aeron:udp?" + session_id_param;
+
+    ASSERT_EQ_ERR(0, aeron_archive_start_recording(
+        nullptr,
+        m_archive,
+        recording_channel.c_str(),
+        m_recordingStreamId,
+        AERON_ARCHIVE_SOURCE_LOCATION_REMOTE,
+        true));
+
+    setupCounters(aeron_publication_session_id(publication));
+    offerMessages(publication, message_count);
+    waitUntilCaughtUp(aeron_publication_position(publication));
+
+    aeron_subscription_t *subscription = nullptr;
+    aeron_archive_replay_merge_t *replay_merge = nullptr;
+    fragment_handler_clientd_t clientd;
+
+    while (true)
+    {
+        subscription = addSubscription(subscription_channel, m_recordingStreamId);
+        ASSERT_EQ_ERR(0, aeron_archive_replay_merge_init(
+            &replay_merge,
+            subscription,
+            m_archive,
+            replay_channel.c_str(),
+            replay_destination,
+            live_destination,
+            m_recording_id_from_counter,
+            0,
+            aeron_epoch_clock(),
+            REPLAY_MERGE_PROGRESS_TIMEOUT_DEFAULT_MS));
+
+        clientd.received = 0;
+        clientd.position = 0;
+
+        while (!aeron_archive_replay_merge_is_merged(replay_merge) &&
+            !aeron_archive_replay_merge_has_failed(replay_merge))
+        {
+            aeron_archive_replay_merge_poll(replay_merge, fragment_handler, &clientd, m_fragment_limit);
+            idle();
+        }
+
+        if (aeron_archive_replay_merge_is_merged(replay_merge))
+        {
+            break;
+        }
+
+        ASSERT_EQ_ERR(0, aeron_archive_replay_merge_close(replay_merge));
+        idle();
+    }
+
+    aeron_image_t *image = aeron_archive_replay_merge_image(replay_merge);
+    ASSERT_NE(nullptr, image);
+
+    // keep the image alive past the close so that its reference count can still be read
+    ASSERT_EQ_ERR(0, aeron_subscription_image_retain(subscription, image));
+    const int64_t refcnt_before_close = aeron_image_refcnt_acquire(image);
+
+    ASSERT_EQ_ERR(0, aeron_archive_replay_merge_close(replay_merge));
+
+    EXPECT_EQ(refcnt_before_close - 1, aeron_image_refcnt_acquire(image));
+
+    ASSERT_EQ_ERR(0, aeron_subscription_image_release(subscription, image));
 }
 
 TEST_F(AeronCArchiveTest, shouldFailForIncorrectInitialCredentials)

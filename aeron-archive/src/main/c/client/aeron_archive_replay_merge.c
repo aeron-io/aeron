@@ -311,6 +311,12 @@ int aeron_archive_replay_merge_close(aeron_archive_replay_merge_t *replay_merge)
             {
                 aeron_archive_replay_merge_stop_replay(replay_merge);
             }
+
+            if (NULL != replay_merge->image)
+            {
+                aeron_subscription_image_release(replay_merge->subscription, replay_merge->image);
+                replay_merge->image = NULL;
+            }
         }
 
         aeron_uri_string_builder_close(&replay_merge->replay_channel_builder);
