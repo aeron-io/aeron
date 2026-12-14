@@ -12,9 +12,27 @@ using global JVM properties.
 
 === Changelog
 
+* **[Archive/C]** Close the replay subscription when a replay over a response channel fails, as the Java client does.
+(https://github.com/aeron-io/aeron/pull/2313[#2313])
+* **[Archive/C]** Release the image retained by `aeron_archive_replay_merge_t` when it is closed.
+(https://github.com/aeron-io/aeron/pull/2314[#2314])
+* **[Archive/Java]** Truncate persistent subscription counter labels to the max label length, as the C client does.
+(https://github.com/aeron-io/aeron/pull/2311[#2311])
+* **[Client/C]** Report IPC and spy channels as `ACTIVE` from the channel status functions, as the Java client does.
+(https://github.com/aeron-io/aeron/pull/2307[#2307])
+* **[Client/C]** Keep `aeron_format_to_hex` and `aeron_format_number_to_locale` within the buffer length.
+(https://github.com/aeron-io/aeron/pull/2308[#2308])
+* **[Client/C]** Stop `aeron_uri_string_builder_sprint` writing past a short buffer.
+(https://github.com/aeron-io/aeron/pull/2310[#2310])
+* **[Client/C]** Allow padding up to the max framed length in `aeron_exclusive_publication_append_padding`, as the Java
+client does. (https://github.com/aeron-io/aeron/pull/2305[#2305])
+* **[Client/C]** Make `aeron_buffer_claim_abort` ignore a claim with no frame header, as commit does.
+(https://github.com/aeron-io/aeron/pull/2309[#2309])
+* **[Archive/C]** Match any archive when looking up a rec-pos counter with an archive id of `AERON_NULL_VALUE`, as the
+Java client does. (https://github.com/aeron-io/aeron/pull/2306[#2306])
 * **[Client/Java]** Reject an unknown media in `ChannelUri.parse` when params follow it.
 (https://github.com/aeron-io/aeron/pull/2301[#2301])
-* **[Client/C]** Clear the address in aeron_unmap so that a second unmap cannot unmap a later mapping at the same
+* **[Client/C]** Clear the address in `aeron_unmap` so that a second unmap cannot unmap a later mapping at the same
 address. (https://github.com/aeron-io/aeron/pull/2304[#2304])
 * **[Driver/C]** Advance the sender position past the datagrams sent when only part of a batch is accepted.
 (https://github.com/aeron-io/aeron/pull/2283[#2283])
