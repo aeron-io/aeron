@@ -2436,7 +2436,7 @@ int aeron_archive_replay_via_response_channel(
         deadline_ns) < 0)
     {
         AERON_APPEND_ERR("%s", "");
-        return -1;
+        goto error;
     }
 
     while (!aeron_subscription_is_connected(replay_subscription))
@@ -2444,13 +2444,13 @@ int aeron_archive_replay_via_response_channel(
         if (aeron_nano_clock() > deadline_ns)
         {
             AERON_SET_ERR(ETIMEDOUT, "%s", "waiting for subscription to be connected");
-            return -1;
+            goto error;
         }
 
         if (aeron_archive_invoke_aeron_client(aeron_archive) < 0)
         {
             AERON_APPEND_ERR("%s", "");
-            return -1;
+            goto error;
         }
 
         aeron_archive_idle(aeron_archive);
@@ -2459,6 +2459,10 @@ int aeron_archive_replay_via_response_channel(
     *subscription_p = replay_subscription;
 
     return 0;
+
+error:
+    aeron_subscription_close(replay_subscription, NULL, NULL);
+    return -1;
 }
 
 int aeron_archive_start_replay_via_response_channel(
