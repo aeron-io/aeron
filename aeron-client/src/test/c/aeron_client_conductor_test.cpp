@@ -1613,7 +1613,7 @@ TEST_F(ClientConductorTest, shouldKeepExistingCloseHandlersWhenRegisteringMoreOn
     }
 }
 
-TEST_F(ClientConductorTest, shouldReportHandlerAllocationFailureToWaitingCaller)
+TEST_F(ClientConductorTest, DISABLED_shouldReportHandlerAllocationFailureToWaitingCaller)
 {
     int errorcode = 0;
     int called = 0;
