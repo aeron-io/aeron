@@ -15,7 +15,6 @@
  */
 
 #include <errno.h>
-#include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <inttypes.h>
@@ -39,46 +38,19 @@ static void aeron_client_conductor_handle_system_error(aeron_client_conductor_t 
     aeron_err_clear();
 }
 
-/* A failed registration must leave previously installed handlers available for dispatch and close. */
-static void *aeron_client_conductor_ensure_handler_capacity(
-    void *array, size_t length, size_t *capacity, size_t pair_size)
-{
-    if (length < *capacity)
-    {
-        return array;
-    }
-
-    size_t new_capacity = 0 == *capacity ? 2 : *capacity + (*capacity / 2);
-    if (new_capacity <= *capacity || new_capacity > SIZE_MAX / pair_size)
-    {
-        AERON_SET_ERR(ENOMEM, "%s", "handler array capacity exceeded");
-        return NULL;
-    }
-
-    void *new_array = realloc(array, new_capacity * pair_size);
-    if (NULL == new_array)
-    {
-        AERON_SET_ERR(ENOMEM, "%s", "could not grow handler array");
-        return NULL;
-    }
-
-    *capacity = new_capacity;
-    return new_array;
-}
-
 #define AERON_CLIENT_CONDUCTOR_ON_HANDLER_ADD(p, c, m, t)           \
 do                                                                  \
 {                                                                   \
-    (p) = aeron_client_conductor_ensure_handler_capacity(           \
-        (c)->m.array, (c)->m.length, &(c)->m.capacity, sizeof(t));  \
-    if (NULL == (p))                                                \
+    int ensure_capacity_result = 0;                                 \
+    AERON_ARRAY_ENSURE_CAPACITY(ensure_capacity_result, (c)->m, t); \
+    if (ensure_capacity_result < 0)                                 \
     {                                                               \
+        (p) = NULL;                                                 \
         AERON_APPEND_ERR("%s", "");                                 \
         aeron_client_conductor_handle_system_error((c));            \
     }                                                               \
     else                                                            \
     {                                                               \
-        (c)->m.array = (p);                                         \
         (p) = &(c)->m.array[(c)->m.length++];                       \
     }                                                               \
 }                                                                   \
@@ -249,6 +221,24 @@ static void aeron_client_conductor_registering_resource_set_error_message(
     }
 }
 
+static void aeron_client_conductor_handler_cmd_set_error_message(
+    aeron_client_handler_cmd_t *handler,
+    int32_t error_code,
+    const size_t error_length,
+    const char *error)
+{
+    handler->error_code = error_code;
+    handler->error_message_length = 0;
+    handler->error_message = NULL;
+
+    if (0 == aeron_alloc((void**)&handler->error_message, error_length + 1))
+    {
+        handler->error_message_length = (int32_t)error_length;
+        memcpy(handler->error_message, error, error_length);
+        handler->error_message[error_length] = '\0';
+    }
+}
+
 static int aeron_client_conductor_on_cmd_handler(void *clientd, void *item);
 
 static void aeron_client_conductor_on_resource_registration_error(
@@ -362,6 +352,15 @@ static void aeron_client_conductor_async_resource_free(aeron_client_registering_
     }
 }
 
+static void aeron_client_conductor_client_handler_cmd_free(aeron_client_handler_cmd_t *async)
+{
+    if (NULL != async)
+    {
+        aeron_free(async->error_message);
+        aeron_free(async);
+    }
+}
+
 static void aeron_client_conductor_drain_pending_cmd_on_close(
     int32_t type, const void *ptr, size_t length, void *clientd)
 {
@@ -385,11 +384,9 @@ static void aeron_client_conductor_drain_pending_cmd_on_close(
         else if (aeron_client_conductor_on_cmd_handler == cmd->func)
         {
             aeron_client_handler_cmd_t *handler = (aeron_client_handler_cmd_t *)cmd;
-            if (!aeron_cas_int32(
-                &handler->status, AERON_CLIENT_HANDLER_STATUS_AWAITING, AERON_CLIENT_HANDLER_STATUS_CLOSED))
+            if (!aeron_cas_int32(&handler->status, AERON_CLIENT_HANDLER_STATUS_AWAITING, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_CLOSED))
             {
-                /* The caller timed out and transferred ownership to the conductor. */
-                aeron_free(handler);
+                aeron_client_conductor_client_handler_cmd_free(handler);
             }
         }
     }
@@ -2595,15 +2592,21 @@ static int aeron_client_conductor_on_cmd_handler(void *clientd, void *item)
             }
         }
 
-        /* Publishing completion returns the command to the caller. */
-        const int32_t status = result < 0 ?
-            AERON_CLIENT_HANDLER_STATUS_ADD_FAILED : AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED;
-        AERON_SET_RELEASE(cmd->status, status);
+        if (result < 0)
+        {
+            const char *error_message = "Failed to register client handler";
+            aeron_client_conductor_handler_cmd_set_error_message(cmd, AERON_ERROR_CODE_GENERIC_ERROR, strlen(error_message), error_message);
+            AERON_SET_RELEASE(cmd->status, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_ERROR);
+        }
+        else
+        {
+            AERON_SET_RELEASE(cmd->status, AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_SUCCESS);
+        }
         return result;
     }
     else
     {
-        aeron_free(cmd);
+        aeron_client_conductor_client_handler_cmd_free(cmd);
         return 0;
     }
 }
@@ -3726,8 +3729,7 @@ int aeron_client_conductor_async_handler(
                 if (aeron_cas_int32(&cmd->status, AERON_CLIENT_HANDLER_STATUS_AWAITING, AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT))
                 {
                     AERON_SET_ERR(ETIMEDOUT, "%s", "time out waiting for client conductor thread to process message");
-                    /* The queued command will be freed by the conductor. */
-                    return -1;
+                    goto timeout;
                 }
 
                 break;
@@ -3745,22 +3747,24 @@ int aeron_client_conductor_async_handler(
         }
     }
 
-    if (AERON_CLIENT_HANDLER_STATUS_ADD_FAILED == status)
+    if (AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_CLOSED == status)
     {
-        AERON_SET_ERR(ENOMEM, "%s", "could not add client handler");
+        AERON_SET_ERR(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, "%s", "aeron_client_conductor_t was closed and must be discarded");
         goto error;
     }
-    if (AERON_CLIENT_HANDLER_STATUS_CLOSED == status)
+    else if (AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_ERROR == status)
     {
-        AERON_SET_ERR(-AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE, "%s", "client closed before processing handler");
+        AERON_SET_ERR(-cmd->error_code, "%.*s", (int)cmd->error_message_length, cmd->error_message);
         goto error;
     }
 
-    aeron_free(cmd);
+    aeron_client_conductor_client_handler_cmd_free(cmd);
     return 0;
 
 error:
-    aeron_free(cmd);
+    aeron_client_conductor_client_handler_cmd_free(cmd);
+    return -1;
+timeout:
     return -1;
 }
 

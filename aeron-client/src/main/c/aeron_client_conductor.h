@@ -137,14 +137,12 @@ typedef struct aeron_client_managed_resource_stct
 }
 aeron_client_managed_resource_t;
 
-/* The caller owns the command until a successful timeout CAS transfers it to the conductor.
- * Publishing a result is the conductor's last access to a command owned by the caller. */
 #define AERON_CLIENT_HANDLER_STATUS_AWAITING (0)
 #define AERON_CLIENT_HANDLER_STATUS_CLIENT_TIMEOUT (1)
 #define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSING (2)
-#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_PROCESSED (3)
-#define AERON_CLIENT_HANDLER_STATUS_ADD_FAILED (4)
-#define AERON_CLIENT_HANDLER_STATUS_CLOSED (5)
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_SUCCESS (3)
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_ERROR (4)
+#define AERON_CLIENT_HANDLER_STATUS_CONDUCTOR_CLOSED (5)
 
 typedef enum aeron_client_handler_cmd_type_en
 {
@@ -171,6 +169,9 @@ typedef struct aeron_client_handler_cmd_stct
     aeron_client_handler_t handler;
     void *clientd;
     aeron_client_handler_cmd_type_t type;
+    int32_t error_code;
+    int32_t error_message_length;
+    char *error_message;
     volatile int32_t status;
 }
 aeron_client_handler_cmd_t;

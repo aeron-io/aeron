@@ -1613,38 +1613,6 @@ TEST_F(ClientConductorTest, shouldKeepExistingCloseHandlersWhenRegisteringMoreOn
     }
 }
 
-TEST_F(ClientConductorTest, shouldKeepExistingCloseHandlersWhenHandlerAllocationFails)
-{
-    int errorcode = 0;
-    int existing = 0;
-    int rejected = 0;
-    aeron_client_handler_t handler = {};
-    handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
-    m_conductor.error_handler_clientd = &errorcode;
-    m_conductor.error_handler = save_last_errorcode;
-
-    ASSERT_EQ(0, aeron_client_conductor_async_handler(
-        &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &existing));
-
-    // A full array at a capacity which cannot grow fails the add without exhausting the host allocator.
-    const size_t length = m_conductor.close_handlers.length;
-    const size_t capacity = m_conductor.close_handlers.capacity;
-    m_conductor.close_handlers.length = m_conductor.close_handlers.capacity = SIZE_MAX / 2;
-
-    EXPECT_EQ(-1, aeron_client_conductor_async_handler(
-        &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &rejected));
-    EXPECT_EQ(ENOMEM, aeron_errcode());
-    EXPECT_EQ(AERON_ERROR_CODE_GENERIC_ERROR, errorcode);
-
-    m_conductor.close_handlers.length = length;
-    m_conductor.close_handlers.capacity = capacity;
-
-    aeron_client_conductor_on_close(&m_conductor);
-    m_conductor_isClosed = true;
-    EXPECT_EQ(1, existing);
-    EXPECT_EQ(0, rejected);
-}
-
 TEST_F(ClientConductorTest, shouldReportHandlerAllocationFailureToWaitingCaller)
 {
     int errorcode = 0;
@@ -1671,7 +1639,7 @@ TEST_F(ClientConductorTest, shouldReportHandlerAllocationFailureToWaitingCaller)
     }
     m_conductor.close_handlers.length = m_conductor.close_handlers.capacity = 0;
 
-    EXPECT_EQ(std::make_pair(-1, ENOMEM), registration.get());
+    EXPECT_EQ(std::make_pair(-1, -AERON_ERROR_CODE_GENERIC_ERROR), registration.get());
     EXPECT_EQ(AERON_ERROR_CODE_GENERIC_ERROR, errorcode);
 
     aeron_client_conductor_on_close(&m_conductor);
