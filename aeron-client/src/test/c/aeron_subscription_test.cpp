@@ -122,6 +122,16 @@ public:
     {
     }
 
+    static void addFragments(aeron_image_t *image, size_t count)
+    {
+        auto *frames = reinterpret_cast<aeron_data_header_t *>(image->log_buffer->mapped_raw_log.term_buffers[0].addr);
+        for (size_t i = 0; i < count; i++)
+        {
+            frames[i].frame_header.type = AERON_HDR_TYPE_DATA;
+            frames[i].frame_header.frame_length = AERON_DATA_HEADER_LENGTH;
+        }
+    }
+
 protected:
     aeron_client_conductor_t *m_conductor = nullptr;
     aeron_subscription_t *m_subscription = nullptr;
@@ -201,4 +211,56 @@ TEST_F(SubscriptionTest, shouldFetchConstants)
     aeron_subscription_constants_t constants;
     ASSERT_EQ(0, aeron_subscription_constants(m_subscription, &constants));
     ASSERT_NE(0, constants.channel_status_indicator_id);
+}
+
+TEST_F(SubscriptionTest, shouldAdvanceRoundRobinIndexByOneWhenNothingPolled)
+{
+    int64_t positions[3] = {};
+    aeron_image_t *images[3] = {};
+    for (size_t i = 0; i < 3; i++)
+    {
+        int64_t image_id = createImage(&positions[i]);
+        images[i] = m_imageMap.find(image_id)->second;
+        ASSERT_EQ(aeron_client_conductor_subscription_add_image(m_subscription, images[i]), 0);
+    }
+
+    for (size_t expected_index : { 1, 2, 3, 1 })
+    {
+        ASSERT_EQ(aeron_subscription_poll(m_subscription, null_fragment_handler, this, 1), 0);
+        EXPECT_EQ(m_subscription->round_robin_index, expected_index);
+    }
+
+    for (auto *image : images)
+    {
+        aeron_log_buffer_delete(image->log_buffer);
+        aeron_image_delete(image);
+    }
+}
+
+TEST_F(SubscriptionTest, shouldAlternateBetweenImagesWithFragmentsAndSkipEmptyImages)
+{
+    int64_t positions[4] = {};
+    aeron_image_t *images[4] = {};
+    for (size_t i = 0; i < 4; i++)
+    {
+        int64_t image_id = createImage(&positions[i]);
+        images[i] = m_imageMap.find(image_id)->second;
+        ASSERT_EQ(aeron_client_conductor_subscription_add_image(m_subscription, images[i]), 0);
+    }
+
+    addFragments(images[1], 2);
+    addFragments(images[2], 2);
+
+    // the first poll skips empty image 0, the third starts at empty image 3 and wraps around to image 1
+    for (size_t expected_index : { 2, 3, 2, 3 })
+    {
+        ASSERT_EQ(aeron_subscription_poll(m_subscription, null_fragment_handler, this, 1), 1);
+        EXPECT_EQ(m_subscription->round_robin_index, expected_index);
+    }
+
+    for (auto *image : images)
+    {
+        aeron_log_buffer_delete(image->log_buffer);
+        aeron_image_delete(image);
+    }
 }
