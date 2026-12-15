@@ -14,9 +14,11 @@
  * limitations under the License.
  */
 
+#include <array>
 #include <cstdint>
 #include <thread>
 #include <functional>
+#include <future>
 
 #include <gtest/gtest.h>
 
@@ -1575,6 +1577,149 @@ TEST_F(ClientConductorTest, shouldAddAndRemoveUnAvailableCounterHandler)
     doWork();
     doWork();
     ASSERT_EQ(1, unavailable_counter_counter);
+}
+
+TEST_F(ClientConductorTest, shouldKeepExistingCloseHandlersWhenRegisteringMoreOnConductorThread)
+{
+    m_conductor.invoker_mode = false;
+    std::array<int, 5> called = {};
+    auto registration = std::async(std::launch::async, [&]()
+    {
+        aeron_client_handler_t handler = {};
+        handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+        for (auto &counter : called)
+        {
+            if (aeron_client_conductor_async_handler(&m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER,
+                &handler, &counter) < 0)
+            {
+                return false;
+            }
+        }
+        return true;
+    });
+
+    while (std::future_status::ready != registration.wait_for(std::chrono::milliseconds(0)))
+    {
+        doWork();
+        std::this_thread::yield();
+    }
+    EXPECT_TRUE(registration.get());
+
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+    for (auto counter : called)
+    {
+        EXPECT_EQ(1, counter);
+    }
+}
+
+TEST_F(ClientConductorTest, shouldKeepExistingCloseHandlersWhenHandlerAllocationFails)
+{
+    int errorcode = 0;
+    int existing = 0;
+    int rejected = 0;
+    aeron_client_handler_t handler = {};
+    handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+    m_conductor.error_handler_clientd = &errorcode;
+    m_conductor.error_handler = save_last_errorcode;
+
+    ASSERT_EQ(0, aeron_client_conductor_async_handler(
+        &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &existing));
+
+    // A full array at a capacity which cannot grow fails the add without exhausting the host allocator.
+    const size_t length = m_conductor.close_handlers.length;
+    const size_t capacity = m_conductor.close_handlers.capacity;
+    m_conductor.close_handlers.length = m_conductor.close_handlers.capacity = SIZE_MAX / 2;
+
+    EXPECT_EQ(-1, aeron_client_conductor_async_handler(
+        &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &rejected));
+    EXPECT_EQ(ENOMEM, aeron_errcode());
+    EXPECT_EQ(AERON_ERROR_CODE_GENERIC_ERROR, errorcode);
+
+    m_conductor.close_handlers.length = length;
+    m_conductor.close_handlers.capacity = capacity;
+
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+    EXPECT_EQ(1, existing);
+    EXPECT_EQ(0, rejected);
+}
+
+TEST_F(ClientConductorTest, shouldReportHandlerAllocationFailureToWaitingCaller)
+{
+    int errorcode = 0;
+    int called = 0;
+    m_conductor.error_handler_clientd = &errorcode;
+    m_conductor.error_handler = save_last_errorcode;
+    m_conductor.invoker_mode = false;
+    // A full array at a capacity which cannot grow fails the add without exhausting the host allocator.
+    m_conductor.close_handlers.length = m_conductor.close_handlers.capacity = SIZE_MAX / 2;
+
+    auto registration = std::async(std::launch::async, [&]()
+    {
+        aeron_client_handler_t handler = {};
+        handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+        const int result = aeron_client_conductor_async_handler(
+            &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &called);
+        return std::make_pair(result, aeron_errcode());
+    });
+
+    while (std::future_status::ready != registration.wait_for(std::chrono::milliseconds(0)))
+    {
+        doWork();
+        std::this_thread::yield();
+    }
+    m_conductor.close_handlers.length = m_conductor.close_handlers.capacity = 0;
+
+    EXPECT_EQ(std::make_pair(-1, ENOMEM), registration.get());
+    EXPECT_EQ(AERON_ERROR_CODE_GENERIC_ERROR, errorcode);
+
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+    EXPECT_EQ(0, called);
+}
+
+TEST_F(ClientConductorTest, shouldDiscardTimedOutHandlerRegistration)
+{
+    int called = 0;
+    aeron_client_handler_t handler = {};
+    handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+    m_conductor.invoker_mode = false;
+    m_conductor.driver_timeout_ns = 0;
+
+    EXPECT_EQ(-1, aeron_client_conductor_async_handler(
+        &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &called));
+    EXPECT_EQ(ETIMEDOUT, aeron_errcode());
+
+    doWork();
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+    EXPECT_EQ(0, called);
+}
+
+TEST_F(ClientConductorTest, shouldFailPendingHandlerRegistrationOnClose)
+{
+    int called = 0;
+    m_conductor.invoker_mode = false;
+    auto registration = std::async(std::launch::async, [&]()
+    {
+        aeron_client_handler_t handler = {};
+        handler.on_close_handler = aeron_client_conductor_test_close_handler_increment_counter;
+        const int result = aeron_client_conductor_async_handler(
+            &m_conductor, AERON_CLIENT_HANDLER_ADD_CLOSE_HANDLER, &handler, &called);
+        return std::make_pair(result, aeron_errcode());
+    });
+
+    while (0 == aeron_mpsc_rb_size(m_conductor.command_rb))
+    {
+        std::this_thread::yield();
+    }
+
+    aeron_client_conductor_on_close(&m_conductor);
+    m_conductor_isClosed = true;
+
+    EXPECT_EQ(std::make_pair(-1, -AERON_CLIENT_ERROR_CLIENT_ILLEGAL_STATE), registration.get());
+    EXPECT_EQ(0, called);
 }
 
 TEST_F(ClientConductorTest, shouldRejectCloseHandlerIfClosed)
