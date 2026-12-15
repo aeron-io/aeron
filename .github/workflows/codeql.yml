@@ -108,6 +108,7 @@ jobs:
         uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
         with:
           # Filter out generated and third party code.
+          # On MSVC, GoogleTest's INSTANTIATE_TEST_SUITE_P is reported as unused static functions in test code.
           patterns: |
             -**/thirdparty/**
             -**/generated/**
@@ -116,33 +117,9 @@ jobs:
             -**/*Test.java:java/uncaught-number-format-exception
             -**/*Tool.java:java/uncaught-number-format-exception
             -**/*Debug*.java:java/uncaught-number-format-exception
+            -**/src/test/**:cpp/unused-static-function
           input: sarif-results/${{ matrix.language }}.sarif
           output: sarif-results/${{ matrix.language }}.sarif
-
-      # Remove MSVC-only false positives from GoogleTest's INSTANTIATE_TEST_SUITE_P.
-      - name: Filter GoogleTest results (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          python3 - "sarif-results/${{ matrix.language }}.sarif" <<'EOF'
-          import json, re, sys
-          path = sys.argv[1]
-          gtest = re.compile(r'Static function gtest_\w+_(EvalGenerator|EvalGenerateName)_ is unreachable')
-          with open(path, encoding='utf-8') as f:
-              sarif = json.load(f)
-          removed = 0
-          for run in sarif['runs']:
-              results = run.get('results', [])
-              kept = [r for r in results
-                      if not (r.get('ruleId') == 'cpp/unused-static-function' and gtest.match(r['message']['text']))]
-              removed += len(results) - len(kept)
-              run['results'] = kept
-          print(f'Removed {removed} GoogleTest results')
-          if removed == 0:
-              print('::error::No GoogleTest results matched; check whether the filter still matches the CodeQL message')
-              sys.exit(1)
-          with open(path, 'w', encoding='utf-8') as f:
-              json.dump(sarif, f)
-          EOF
 
       - name: Upload SARIF
         id: upload
