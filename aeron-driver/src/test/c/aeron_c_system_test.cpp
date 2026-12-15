@@ -1626,6 +1626,75 @@ TEST_F(CSystemTest, shouldAddAndDeleteDestinations)
     ASSERT_EQ(aeron_async_remove_publication(pub_reg_id, m_aeron, nullptr, nullptr), 0);
 }
 
+TEST_F(CSystemTest, shouldAddAndDeleteDestinationsUsingNonOriginalPublication)
+{
+    ASSERT_TRUE(connect());
+    const auto counters = aeron_counters_reader(m_aeron);
+
+    const auto *pub_uri = "aeron:udp?control=localhost:5555|control-mode=manual";
+    const int32_t stream_id = 1001;
+
+    aeron_async_add_publication_t *pub_async = nullptr;
+    ASSERT_EQ(aeron_async_add_publication(&pub_async, m_aeron, pub_uri, stream_id), 0);
+    int64_t pub_reg_id = aeron_async_add_publication_get_registration_id(pub_async);
+    aeron_publication_t *original_publication = awaitPublicationOrError(pub_async);
+    ASSERT_TRUE(original_publication) << aeron_errmsg();
+
+    ASSERT_EQ(aeron_async_add_publication(&pub_async, m_aeron, pub_uri, stream_id), 0);
+    int64_t pub2_reg_id = aeron_async_add_publication_get_registration_id(pub_async);
+    aeron_publication_t *publication = awaitPublicationOrError(pub_async);
+    ASSERT_TRUE(publication) << aeron_errmsg();
+
+    aeron_publication_constants_t constants;
+    ASSERT_EQ(0, aeron_publication_constants(publication, &constants));
+    ASSERT_EQ(pub2_reg_id, constants.registration_id);
+    ASSERT_EQ(pub_reg_id, constants.original_registration_id);
+
+    aeron_async_destination_t *dest_async1 = nullptr, *dest_async2 = nullptr;
+    ASSERT_EQ(0, aeron_publication_async_add_destination(
+        &dest_async1, m_aeron, publication, "aeron:udp?endpoint=localhost:7777"));
+    ASSERT_TRUE(awaitDestinationOrError(dest_async1)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_publication_async_add_destination(
+        &dest_async2, m_aeron, publication, "aeron:udp?endpoint=localhost:8888"));
+    int64_t dest_reg_id2 = aeron_async_destination_get_registration_id(dest_async2);
+    ASSERT_TRUE(awaitDestinationOrError(dest_async2)) << aeron_errmsg();
+
+    int32_t mdc_counter_id = aeron_counters_reader_find_by_type_id_and_registration_id(
+        counters, AERON_COUNTER_CHANNEL_NUM_DESTINATIONS_TYPE_ID, pub_reg_id);
+    ASSERT_NE(AERON_NULL_COUNTER_ID, mdc_counter_id);
+    int64_t *mdc_counter = aeron_counters_reader_addr(counters, mdc_counter_id);
+
+    // await destinations being added by sender thread
+    while (2 != aeron_counter_get_acquire(mdc_counter))
+    {
+        std::this_thread::yield();
+    }
+
+    aeron_async_destination_t *del_by_id = nullptr;
+    ASSERT_EQ(0, aeron_publication_async_remove_destination_by_id(&del_by_id, m_aeron, publication, dest_reg_id2));
+    ASSERT_TRUE(awaitDestinationOrError(del_by_id)) << aeron_errmsg();
+
+    // await destination removal by sender thread
+    while (1 != aeron_counter_get_acquire(mdc_counter))
+    {
+        std::this_thread::yield();
+    }
+
+    aeron_async_destination_t *del_by_uri = nullptr;
+    ASSERT_EQ(0, aeron_publication_async_remove_destination(
+        &del_by_uri, m_aeron, publication, "aeron:udp?endpoint=localhost:7777"));
+    ASSERT_TRUE(awaitDestinationOrError(del_by_uri)) << aeron_errmsg();
+
+    // await destination removal by sender thread
+    while (0 != aeron_counter_get_acquire(mdc_counter))
+    {
+        std::this_thread::yield();
+    }
+
+    ASSERT_EQ(aeron_async_remove_publication(pub2_reg_id, m_aeron, nullptr, nullptr), 0);
+    ASSERT_EQ(aeron_async_remove_publication(pub_reg_id, m_aeron, nullptr, nullptr), 0);
+}
+
 TEST_F(CSystemTest, shouldAddAndDeleteDestinationsExclusive)
 {
     ASSERT_TRUE(connect());
