@@ -108,7 +108,7 @@ jobs:
         uses: advanced-security/filter-sarif@2da736ff05ef065cb2894ac6892e47b5eac2c3c0 # v1.1
         with:
           # Filter out generated and third party code.
-          # On MSVC, GoogleTest's INSTANTIATE_TEST_SUITE_P is reported as unused static functions in test code.
+          # Ignore unused static functions in test code. On Windows, CodeQL reports false ones for GoogleTest's parameterised tests.
           patterns: |
             -**/thirdparty/**
             -**/generated/**
