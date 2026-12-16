@@ -210,6 +210,11 @@ int aeron_distinct_error_log_record(aeron_distinct_error_log_t *log, int error_c
 
 bool aeron_error_log_exists(const uint8_t *buffer, size_t buffer_size)
 {
+    if (buffer_size < AERON_ERROR_LOG_HEADER_LENGTH)
+    {
+        return false;
+    }
+
     aeron_error_log_entry_t *entry = (aeron_error_log_entry_t *)buffer;
     int32_t length;
 
@@ -228,16 +233,24 @@ size_t aeron_error_log_read(
     size_t entries = 0;
     size_t offset = 0;
 
-    while (offset < buffer_size)
+    if (buffer_size < AERON_ERROR_LOG_HEADER_LENGTH)
+    {
+        return entries;
+    }
+
+    while (offset <= (buffer_size - AERON_ERROR_LOG_HEADER_LENGTH))
     {
         aeron_error_log_entry_t *entry = (aeron_error_log_entry_t *)(buffer + offset);
         int32_t length;
 
         AERON_GET_ACQUIRE(length, entry->length);
-        if (0 == length)
+        if (length < (int32_t)AERON_ERROR_LOG_HEADER_LENGTH)
         {
             break;
         }
+
+        size_t remaining_capacity = buffer_size - offset;
+        size_t entry_length = (size_t)length < remaining_capacity ? (size_t)length : remaining_capacity;
 
         int64_t last_observation_timestamp;
         AERON_GET_ACQUIRE(last_observation_timestamp, entry->last_observation_timestamp);
@@ -251,11 +264,11 @@ size_t aeron_error_log_read(
                 entry->first_observation_timestamp,
                 last_observation_timestamp,
                 (const char *)(buffer + offset + AERON_ERROR_LOG_HEADER_LENGTH),
-                length - AERON_ERROR_LOG_HEADER_LENGTH,
+                entry_length - AERON_ERROR_LOG_HEADER_LENGTH,
                 clientd);
         }
 
-        offset += AERON_ALIGN(length, AERON_ERROR_LOG_RECORD_ALIGNMENT);
+        offset += AERON_ALIGN(entry_length, AERON_ERROR_LOG_RECORD_ALIGNMENT);
     }
 
     return entries;

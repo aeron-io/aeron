@@ -557,3 +557,95 @@ TEST_F(DistinctErrorLogTest, concurrentAppendUniqueMessages)
         aeron_distinct_error_log_close(&m_log);
     }
 }
+
+class DistinctErrorLogReaderTest : public testing::Test
+{
+};
+
+static void error_capturing_message_log_reader(
+    int32_t observation_count,
+    int64_t first_observation_timestamp,
+    int64_t last_observation_timestamp,
+    const char *error,
+    size_t error_length,
+    void *clientd)
+{
+    auto errors = (std::vector<std::string> *)clientd;
+    const std::string errorMessage(error, error_length);
+    errors->push_back(errorMessage);
+}
+
+TEST_F(DistinctErrorLogReaderTest, shouldNotReadIfErrorBufferIsLessThanOneErrorLogHeaderLength)
+{
+    const uint8_t too_small_buffer[4] = { 10 };
+    ASSERT_FALSE(aeron_error_log_exists(too_small_buffer, sizeof(too_small_buffer)));
+    ASSERT_EQ(0, aeron_error_log_read(too_small_buffer, sizeof(too_small_buffer), error_capturing_message_log_reader, nullptr, 0));
+}
+
+TEST_F(DistinctErrorLogReaderTest, shouldNotReadIfRemainingSpaceIsLessThanOneErrorLogHeaderLength)
+{
+    uint8_t error_buffer[32 + 4];
+
+    char encoded_message[] = { 'H', 'e', 'l', 'l', 'o' };
+    auto *entry = (aeron_error_log_entry_t *)error_buffer;
+    entry->length = (int32_t) (AERON_ERROR_LOG_HEADER_LENGTH + sizeof(encoded_message));
+    entry->observation_count = 1;
+    entry->first_observation_timestamp = 1797449011000;
+    entry->last_observation_timestamp = 1797449011000;
+    memcpy(error_buffer + AERON_ERROR_LOG_HEADER_LENGTH, encoded_message, sizeof(encoded_message));
+
+    auto *entry_two = (aeron_error_log_entry_t *)(error_buffer + 32);
+    entry_two->length = 32;
+
+    ASSERT_TRUE(aeron_error_log_exists(error_buffer, sizeof(error_buffer)));
+
+    std::vector<std::string> errors {};
+    ASSERT_EQ(1, aeron_error_log_read(error_buffer, sizeof(error_buffer), error_capturing_message_log_reader, &errors, 0));
+    ASSERT_EQ(errors[0], "Hello");
+}
+
+TEST_F(DistinctErrorLogReaderTest, shouldNotExceedEndOfBufferWhenReadinErrorMessage)
+{
+    uint8_t error_buffer[32];
+
+    char encoded_message[] = { 'G', 'o', 'o', 'd', 'b', 'y', 'e', '!' };
+    auto *entry = (aeron_error_log_entry_t *)error_buffer;
+    entry->length = 4096;
+    entry->observation_count = 1;
+    entry->first_observation_timestamp = 1797449011000;
+    entry->last_observation_timestamp = 1797449011000;
+    memcpy(error_buffer + AERON_ERROR_LOG_HEADER_LENGTH, encoded_message, sizeof(encoded_message));
+
+    ASSERT_TRUE(aeron_error_log_exists(error_buffer, sizeof(error_buffer)));
+
+    std::vector<std::string> errors {};
+    ASSERT_EQ(1, aeron_error_log_read(error_buffer, sizeof(error_buffer), error_capturing_message_log_reader, &errors, 0));
+    ASSERT_EQ(errors[0], "Goodbye!");
+}
+
+TEST_F(DistinctErrorLogReaderTest, shouldFailOnEntrySmallerThanOneErrorLogHeaderLength)
+{
+    uint8_t error_buffer[64];
+
+    char encoded_message[] = { 'G', 'o', 'o', 'd' };
+    auto *entry = (aeron_error_log_entry_t *)error_buffer;
+    entry->length = AERON_ERROR_LOG_HEADER_LENGTH + sizeof(encoded_message);
+    entry->observation_count = 1;
+    entry->first_observation_timestamp = 1797449011000;
+    entry->last_observation_timestamp = 1797449011000;
+    memcpy(error_buffer + AERON_ERROR_LOG_HEADER_LENGTH, encoded_message, sizeof(encoded_message));
+
+    char encoded_message2[] = { 'B', 'a', 'd' };
+    auto *entry2 = (aeron_error_log_entry_t *)(error_buffer + 32);
+    entry2->length = AERON_ERROR_LOG_HEADER_LENGTH - 2;
+    entry2->observation_count = 1;
+    entry2->first_observation_timestamp = 1797449011000;
+    entry2->last_observation_timestamp = 1797449011000;
+    memcpy(error_buffer + 32 + AERON_ERROR_LOG_HEADER_LENGTH, encoded_message2, sizeof(encoded_message2));
+
+    ASSERT_TRUE(aeron_error_log_exists(error_buffer, sizeof(error_buffer)));
+
+    std::vector<std::string> errors {};
+    ASSERT_EQ(1, aeron_error_log_read(error_buffer, sizeof(error_buffer), error_capturing_message_log_reader, &errors, 0));
+    ASSERT_EQ(errors[0], "Good");
+}
