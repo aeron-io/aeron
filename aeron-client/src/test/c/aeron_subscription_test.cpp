@@ -88,7 +88,8 @@ public:
     {
         aeron_image_t *image = nullptr;
         aeron_log_buffer_t *log_buffer = nullptr;
-        std::string filename = tempFileName();
+        // Windows can return the same temporary filename for every image.
+        const std::string filename = tempFileName() + "." + std::to_string(m_correlationId);
 
         createLogFile(filename);
 
