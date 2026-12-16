@@ -39,10 +39,12 @@ inline static int read(AtomicBuffer &buffer, const error_consumer_t &consumer, s
     int offset = 0;
     const int capacity = buffer.capacity();
 
-    while (offset < capacity)
+    while (offset <= (capacity - ErrorLogDescriptor::HEADER_LENGTH))
     {
-        const std::int32_t length = buffer.getInt32Volatile(offset + ErrorLogDescriptor::LENGTH_OFFSET);
-        if (0 == length)
+        const std::int32_t length = std::min(
+            buffer.getInt32Volatile(offset + ErrorLogDescriptor::LENGTH_OFFSET),
+            capacity - offset);
+        if (length < ErrorLogDescriptor::HEADER_LENGTH)
         {
             break;
         }

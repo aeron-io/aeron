@@ -12,7 +12,8 @@ using global JVM properties.
 
 === Changelog
 
-* **[Client/C]** Align aeron_distinct_error_log with Agrona's ErrorLogReader
+* **[Client/C++]** Align aeron_distinct_error_log with Agrona's ErrorLogReader.
+* **[Client/C]** Align aeron_distinct_error_log with Agrona's ErrorLogReader.
 * **[Client/C]** Keep the endpoint host when resolving a wildcard port in
 `aeron_subscription_try_resolve_channel_endpoint_port`, as the Java client does.
 (https://github.com/aeron-io/aeron/pull/2316[#2316])
