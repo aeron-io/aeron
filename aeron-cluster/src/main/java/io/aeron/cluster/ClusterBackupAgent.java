@@ -251,6 +251,12 @@ public final class ClusterBackupAgent implements Agent
 
         try
         {
+            workCount += aeronClientInvoker.invoke();
+            if (aeron.isClosed())
+            {
+                throw new AgentTerminationException("unexpected Aeron close");
+            }
+
             if (nowMs > slowTickDeadlineMs)
             {
                 slowTickDeadlineMs = nowMs + SLOW_TICK_INTERVAL_MS;
@@ -636,19 +642,13 @@ public final class ClusterBackupAgent implements Agent
 
     private int slowTick(final long nowMs)
     {
-        int workCount = aeronClientInvoker.invoke();
-        if (aeron.isClosed())
-        {
-            throw new AgentTerminationException("unexpected Aeron close");
-        }
-
         if (nowMs >= markFileUpdateDeadlineMs)
         {
             markFileUpdateDeadlineMs = nowMs + MARK_FILE_UPDATE_INTERVAL_MS;
             markFile.updateActivityTimestamp(nowMs);
         }
 
-        workCount += pollBackupArchiveEvents();
+        final int workCount = pollBackupArchiveEvents();
 
         if (NULL_VALUE == correlationId && null != clusterArchive)
         {

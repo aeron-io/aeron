@@ -12,6 +12,7 @@ using global JVM properties.
 
 === Changelog
 
+* **[Cluster]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ClusterBackupAgent`.
 * **[Archive/C]** Close the replay subscription when a replay over a response channel fails, as the Java client does.
 (https://github.com/aeron-io/aeron/pull/2313[#2313])
 * **[Archive/C]** Release the image retained by `aeron_archive_replay_merge_t` when it is closed.
