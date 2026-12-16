@@ -12,6 +12,20 @@ using global JVM properties.
 
 === Changelog
 
+* **[Client/C]** Keep the endpoint host when resolving a wildcard port in
+`aeron_subscription_try_resolve_channel_endpoint_port`, as the Java client does.
+(https://github.com/aeron-io/aeron/pull/2316[#2316])
+* **[Client/C]** Validate length passed into `aeron_publication/aeron_exclusive_publication` methods before modifying
+internal state.
+* **[Client/Java]** Validate length passed into `Publication` methods before modifying internal state.
+* **[Client/C]** Only treat an error as a repeat observation when its whole description matches, as the Java
+`DistinctErrorLog` does. (https://github.com/aeron-io/aeron/pull/2315[#2315])
+* **[Client/C]** Fix ownership of dynamic handler registration commands.
+(https://github.com/aeron-io/aeron/pull/2302[#2302])
+* **[Client/Java]** Skip the first image with data so the next poll cycle will not start with the same one, i.e.
+guarantee fairness when images are sparsely populated.
+* **[Client/C]** Advance subscription `round_robin_index` past the first image that delivered fragments.
+(https://github.com/aeron-io/aeron/pull/2319[#2319])
 * **[Cluster]** Invoke `Aeron.conductorAgentInvoker` on every duty cycle of `ClusterBackupAgent`.
 * **[Archive/C]** Close the replay subscription when a replay over a response channel fails, as the Java client does.
 (https://github.com/aeron-io/aeron/pull/2313[#2313])
