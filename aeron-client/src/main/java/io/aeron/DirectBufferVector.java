@@ -18,7 +18,6 @@ package io.aeron;
 import org.agrona.DirectBuffer;
 
 import java.util.Arrays;
-import java.util.Objects;
 
 /**
  * Vector into a {@link DirectBuffer} to be used for gathering IO as and offset and length.
@@ -45,7 +44,9 @@ public final class DirectBufferVector
      */
     public DirectBufferVector(final DirectBuffer buffer, final int offset, final int length)
     {
-        reset(buffer, offset, length);
+        this.buffer = buffer;
+        this.offset = offset;
+        this.length = length;
     }
 
     /**
@@ -58,8 +59,6 @@ public final class DirectBufferVector
      */
     public DirectBufferVector reset(final DirectBuffer buffer, final int offset, final int length)
     {
-        Objects.checkFromIndexSize(offset, length, buffer.capacity());
-
         this.buffer = buffer;
         this.offset = offset;
         this.length = length;
@@ -134,6 +133,25 @@ public final class DirectBufferVector
     }
 
     /**
+     * Ensure the vector is valid for the buffer.
+     *
+     * @return this for a fluent API.
+     * @throws NullPointerException     if the buffer is null.
+     * @throws IllegalArgumentException if the offset is out of range for the buffer.
+     * @throws IllegalArgumentException if the length is out of range for the buffer.
+     */
+    public DirectBufferVector validate()
+    {
+        if ((length | offset) < 0 || length > (buffer.capacity() - offset))
+        {
+            throw new IllegalArgumentException("offset=" + offset + " length=" + length +
+                " capacity=" + buffer.capacity());
+        }
+
+        return this;
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
@@ -157,6 +175,7 @@ public final class DirectBufferVector
         int messageLength = 0;
         for (final DirectBufferVector vector : vectors)
         {
+            vector.validate();
             messageLength += vector.length;
 
             if (messageLength < 0)
