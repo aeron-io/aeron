@@ -448,8 +448,15 @@ int aeron_subscription_poll(
     {
         if (NULL != image_list->array[i])
         {
-            fragments_read += (size_t)aeron_image_poll(
+            const int image_fragments_read = aeron_image_poll(
                 image_list->array[i], handler, clientd, fragment_limit - fragments_read);
+
+            if (0 == fragments_read && image_fragments_read > 0)
+            {
+                subscription->round_robin_index = i + 1;
+            }
+
+            fragments_read += (size_t)image_fragments_read;
         }
     }
 
@@ -457,8 +464,15 @@ int aeron_subscription_poll(
     {
         if (NULL != image_list->array[i])
         {
-            fragments_read += (size_t)aeron_image_poll(
+            const int image_fragments_read = aeron_image_poll(
                 image_list->array[i], handler, clientd, fragment_limit - fragments_read);
+
+            if (0 == fragments_read && image_fragments_read > 0)
+            {
+                subscription->round_robin_index = i + 1;
+            }
+
+            fragments_read += (size_t)image_fragments_read;
         }
     }
 
@@ -499,8 +513,15 @@ int aeron_subscription_controlled_poll(
     {
         if (NULL != image_list->array[i])
         {
-            fragments_read += (size_t)aeron_image_controlled_poll(
+            const int image_fragments_read = aeron_image_controlled_poll(
                 image_list->array[i], handler, clientd, fragment_limit - fragments_read);
+
+            if (0 == fragments_read && image_fragments_read > 0)
+            {
+                subscription->round_robin_index = i + 1;
+            }
+
+            fragments_read += (size_t)image_fragments_read;
         }
     }
 
@@ -508,8 +529,15 @@ int aeron_subscription_controlled_poll(
     {
         if (NULL != image_list->array[i])
         {
-            fragments_read += (size_t)aeron_image_controlled_poll(
+            const int image_fragments_read = aeron_image_controlled_poll(
                 image_list->array[i], handler, clientd, fragment_limit - fragments_read);
+
+            if (0 == fragments_read && image_fragments_read > 0)
+            {
+                subscription->round_robin_index = i + 1;
+            }
+
+            fragments_read += (size_t)image_fragments_read;
         }
     }
 
