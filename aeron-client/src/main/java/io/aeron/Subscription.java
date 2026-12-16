@@ -200,12 +200,22 @@ public final class Subscription extends SubscriptionFields implements AutoClosea
 
         for (int i = startingIndex; i < length && fragmentsRead < fragmentLimit; i++)
         {
-            fragmentsRead += images[i].poll(fragmentHandler, fragmentLimit - fragmentsRead);
+            final int fragments = images[i].poll(fragmentHandler, fragmentLimit - fragmentsRead);
+            if (0 == fragmentsRead && fragments > 0)
+            {
+                roundRobinIndex = i + 1;
+            }
+            fragmentsRead += fragments;
         }
 
         for (int i = 0; i < startingIndex && fragmentsRead < fragmentLimit; i++)
         {
-            fragmentsRead += images[i].poll(fragmentHandler, fragmentLimit - fragmentsRead);
+            final int fragments = images[i].poll(fragmentHandler, fragmentLimit - fragmentsRead);
+            if (0 == fragmentsRead && fragments > 0)
+            {
+                roundRobinIndex = i + 1;
+            }
+            fragmentsRead += fragments;
         }
 
         return fragmentsRead;
@@ -241,12 +251,22 @@ public final class Subscription extends SubscriptionFields implements AutoClosea
 
         for (int i = startingIndex; i < length && fragmentsRead < fragmentLimit; i++)
         {
-            fragmentsRead += images[i].controlledPoll(fragmentHandler, fragmentLimit - fragmentsRead);
+            final int fragments = images[i].controlledPoll(fragmentHandler, fragmentLimit - fragmentsRead);
+            if (0 == fragmentsRead && fragments > 0)
+            {
+                roundRobinIndex = i + 1;
+            }
+            fragmentsRead += fragments;
         }
 
         for (int i = 0; i < startingIndex && fragmentsRead < fragmentLimit; i++)
         {
-            fragmentsRead += images[i].controlledPoll(fragmentHandler, fragmentLimit - fragmentsRead);
+            final int fragments = images[i].controlledPoll(fragmentHandler, fragmentLimit - fragmentsRead);
+            if (0 == fragmentsRead && fragments > 0)
+            {
+                roundRobinIndex = i + 1;
+            }
+            fragmentsRead += fragments;
         }
 
         return fragmentsRead;

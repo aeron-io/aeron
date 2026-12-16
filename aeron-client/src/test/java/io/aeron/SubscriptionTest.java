@@ -198,6 +198,88 @@ class SubscriptionTest
     }
 
     @Test
+    void shouldSkipPastTheImageWithDataToGuaranteeFairness()
+    {
+        final Image imageA = mock(Image.class);
+        final Image imageB = mock(Image.class);
+        final Image imageC = mock(Image.class);
+        final Image imageD = mock(Image.class);
+
+        subscription.addImage(imageA);
+        subscription.addImage(imageB);
+        subscription.addImage(imageC);
+        subscription.addImage(imageD);
+
+        when(imageA.poll(any(), anyInt())).then((invocation) -> 1);
+        when(imageD.poll(any(), anyInt())).then((invocation) -> 1);
+
+        final InOrder inOrder = inOrder(imageA, imageB, imageC, imageD);
+
+        assertEquals(1, subscription.poll(fragmentHandler, 1));
+        assertEquals(1, subscription.poll(fragmentHandler, 1));
+        assertEquals(1, subscription.poll(fragmentHandler, 1));
+        assertEquals(1, subscription.poll(fragmentHandler, 1));
+        assertEquals(1, subscription.poll(fragmentHandler, 1));
+
+        // poll 1
+        inOrder.verify(imageA).poll(any(), anyInt());
+        // poll 2
+        inOrder.verify(imageB).poll(any(), anyInt());
+        inOrder.verify(imageC).poll(any(), anyInt());
+        inOrder.verify(imageD).poll(any(), anyInt());
+        // poll 3
+        inOrder.verify(imageA).poll(any(), anyInt());
+        // poll 4
+        inOrder.verify(imageB).poll(any(), anyInt());
+        inOrder.verify(imageC).poll(any(), anyInt());
+        inOrder.verify(imageD).poll(any(), anyInt());
+        // poll 5
+        inOrder.verify(imageA).poll(any(), anyInt());
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void shouldSkipPastTheImageWithDataToGuaranteeFairnessControlledPoll()
+    {
+        final Image imageA = mock(Image.class);
+        final Image imageB = mock(Image.class);
+        final Image imageC = mock(Image.class);
+        final Image imageD = mock(Image.class);
+
+        subscription.addImage(imageA);
+        subscription.addImage(imageB);
+        subscription.addImage(imageC);
+        subscription.addImage(imageD);
+
+        when(imageA.controlledPoll(any(), anyInt())).then((invocation) -> 1);
+        when(imageC.controlledPoll(any(), anyInt())).then((invocation) -> 1);
+        when(imageD.controlledPoll(any(), anyInt())).then((invocation) -> 1);
+
+        final InOrder inOrder = inOrder(imageA, imageB, imageC, imageD);
+
+        final ControlledFragmentHandler fragmentHandler = mock(ControlledFragmentHandler.class);
+        assertEquals(1, subscription.controlledPoll(fragmentHandler, 1));
+        assertEquals(1, subscription.controlledPoll(fragmentHandler, 1));
+        assertEquals(1, subscription.controlledPoll(fragmentHandler, 1));
+        assertEquals(1, subscription.controlledPoll(fragmentHandler, 1));
+        assertEquals(1, subscription.controlledPoll(fragmentHandler, 1));
+
+        // poll 1
+        inOrder.verify(imageA).controlledPoll(any(), anyInt());
+        // poll 2
+        inOrder.verify(imageB).controlledPoll(any(), anyInt());
+        inOrder.verify(imageC).controlledPoll(any(), anyInt());
+        // poll 3
+        inOrder.verify(imageD).controlledPoll(any(), anyInt());
+        // poll 4
+        inOrder.verify(imageA).controlledPoll(any(), anyInt());
+        // poll 5
+        inOrder.verify(imageB).controlledPoll(any(), anyInt());
+        inOrder.verify(imageC).controlledPoll(any(), anyInt());
+        inOrder.verifyNoMoreInteractions();
+    }
+
+    @Test
     void shouldRoundRobinStartingImageWhenControlledPollingWithExhaustedFragmentLimit()
     {
         final ControlledFragmentHandler controlledFragmentHandler = mock(ControlledFragmentHandler.class);
