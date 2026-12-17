@@ -19,6 +19,11 @@ Where possible, please include:
 
 We will acknowledge reports. Acknowledgement isn't a commitment that the report is valid, that a fix will be provided, or to a disclosure date.
 
+### Reports found with AI or automated tools
+The same rules apply as to any report: reproduce the issue yourself against a current release, include a working proof of concept, and explain in your own words what the impact is against the trust model detailed in this document. 
+
+Tell us which tool found it. Don't submit raw tool output as the report, or batches of unverified findings. Reports we can't reproduce, or that don't explain a real impact, may be closed without a detailed response.
+
 ## Classifying reports
 
 Not every defect is a security vulnerability. When triaging a report, maintainers ask whether it affects:
