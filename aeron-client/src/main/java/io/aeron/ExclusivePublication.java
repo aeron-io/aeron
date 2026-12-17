@@ -638,7 +638,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         {
             final int offset = termOffset;
             final int paddingLength = termLength - offset;
-            headerWriter.write(termBuffer, offset, paddingLength, termId);
+            headerWriter.writeExclusive(termBuffer, offset, 0, termId);
             frameType(termBuffer, offset, PADDING_FRAME_TYPE);
             frameLengthOrdered(termBuffer, offset, paddingLength);
         }
@@ -666,7 +666,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
         else
         {
-            headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            headerWriter.writeExclusive(termBuffer, termOffset, 0, termId);
             termBuffer.putBytes(termOffset + HEADER_LENGTH, srcBuffer, srcOffset, length);
 
             if (null != reservedValueSupplier)
@@ -766,7 +766,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
         else
         {
-            headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            headerWriter.writeExclusive(termBuffer, termOffset, 0, termId);
             termBuffer.putBytes(termOffset + HEADER_LENGTH, bufferOne, offsetOne, lengthOne);
             termBuffer.putBytes(termOffset + HEADER_LENGTH + lengthOne, bufferTwo, offsetTwo, lengthTwo);
 
@@ -892,7 +892,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
         else
         {
-            headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            headerWriter.writeExclusive(termBuffer, termOffset, 0, termId);
 
             int offset = termOffset + HEADER_LENGTH;
             for (final DirectBufferVector vector : vectors)
@@ -1012,7 +1012,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
         else
         {
-            headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            headerWriter.writeExclusive(termBuffer, termOffset, -frameLength, termId);
             bufferClaim.wrap(termBuffer, termOffset, frameLength);
         }
 
@@ -1037,7 +1037,7 @@ public final class ExclusivePublication extends ExclusivePublicationValues
         }
         else
         {
-            headerWriter.write(termBuffer, termOffset, frameLength, termId);
+            headerWriter.writeExclusive(termBuffer, termOffset, 0, termId);
             frameType(termBuffer, termOffset, PADDING_FRAME_TYPE);
             frameLengthOrdered(termBuffer, termOffset, frameLength);
         }

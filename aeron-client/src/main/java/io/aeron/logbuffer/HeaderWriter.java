@@ -20,12 +20,12 @@ import org.agrona.concurrent.UnsafeBuffer;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteOrder;
 
-import static java.lang.Integer.reverseBytes;
 import static io.aeron.protocol.DataHeaderFlyweight.SESSION_ID_FIELD_OFFSET;
 import static io.aeron.protocol.DataHeaderFlyweight.STREAM_ID_FIELD_OFFSET;
 import static io.aeron.protocol.DataHeaderFlyweight.TERM_OFFSET_FIELD_OFFSET;
 import static io.aeron.protocol.HeaderFlyweight.FRAME_LENGTH_FIELD_OFFSET;
 import static io.aeron.protocol.HeaderFlyweight.VERSION_FIELD_OFFSET;
+import static java.lang.Integer.reverseBytes;
 
 /**
  * Utility for applying a header to a message in a term buffer.
@@ -87,6 +87,24 @@ public class HeaderWriter
         termBuffer.putLong(offset + TERM_OFFSET_FIELD_OFFSET, sessionId | offset);
         termBuffer.putLong(offset + STREAM_ID_FIELD_OFFSET, (((long)termId) << 32) | streamId);
     }
+
+    /**
+     * Write a header to the term buffer for exclusive publication in {@link ByteOrder#LITTLE_ENDIAN} format.
+     *
+     * <p><em><strong>NB: This operation uses plain stores and has no fences. It also writes {@code length} as is, i.e.
+     * without negating it first.</strong></em>
+     *
+     * @param termBuffer to be written to.
+     * @param termOffset at which the header should be written.
+     * @param length     of the fragment including the header.
+     * @param termId     of the current term buffer.
+     */
+    public void writeExclusive(final UnsafeBuffer termBuffer, final int termOffset, final int length, final int termId)
+    {
+        termBuffer.putLong(termOffset + FRAME_LENGTH_FIELD_OFFSET, versionFlagsType | (length & 0xFFFF_FFFFL));
+        termBuffer.putLong(termOffset + TERM_OFFSET_FIELD_OFFSET, sessionId | termOffset);
+        termBuffer.putLong(termOffset + STREAM_ID_FIELD_OFFSET, (((long)termId) << 32) | streamId);
+    }
 }
 
 final class NativeBigEndianHeaderWriter extends HeaderWriter
@@ -100,13 +118,24 @@ final class NativeBigEndianHeaderWriter extends HeaderWriter
     }
 
     @Override
-    public void write(final UnsafeBuffer termBuffer, final int offset, final int length, final int termId)
+    public void write(final UnsafeBuffer termBuffer, final int termOffset, final int length, final int termId)
     {
         termBuffer.putLongRelease(
-            offset + FRAME_LENGTH_FIELD_OFFSET, ((((long)reverseBytes(-length))) << 32) | versionFlagsType);
+            termOffset + FRAME_LENGTH_FIELD_OFFSET, ((((long)reverseBytes(-length))) << 32) | versionFlagsType);
         VarHandle.storeStoreFence();
 
-        termBuffer.putLong(offset + TERM_OFFSET_FIELD_OFFSET, ((((long)reverseBytes(offset))) << 32) | sessionId);
-        termBuffer.putLong(offset + STREAM_ID_FIELD_OFFSET, streamId | (reverseBytes(termId) & 0xFFFF_FFFFL));
+        termBuffer.putLong(
+            termOffset + TERM_OFFSET_FIELD_OFFSET, ((((long)reverseBytes(termOffset))) << 32) | sessionId);
+        termBuffer.putLong(termOffset + STREAM_ID_FIELD_OFFSET, streamId | (reverseBytes(termId) & 0xFFFF_FFFFL));
+    }
+
+    @Override
+    public void writeExclusive(final UnsafeBuffer termBuffer, final int termOffset, final int length, final int termId)
+    {
+        termBuffer.putLong(
+            termOffset + FRAME_LENGTH_FIELD_OFFSET, ((((long)reverseBytes(length))) << 32) | versionFlagsType);
+        termBuffer.putLong(
+            termOffset + TERM_OFFSET_FIELD_OFFSET, ((((long)reverseBytes(termOffset))) << 32) | sessionId);
+        termBuffer.putLong(termOffset + STREAM_ID_FIELD_OFFSET, streamId | (reverseBytes(termId) & 0xFFFF_FFFFL));
     }
 }

@@ -24,7 +24,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-import static io.aeron.protocol.DataHeaderFlyweight.*;
+import static io.aeron.protocol.DataHeaderFlyweight.FLAGS_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.FRAME_LENGTH_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.SESSION_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.STREAM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_ID_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TERM_OFFSET_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.TYPE_FIELD_OFFSET;
+import static io.aeron.protocol.DataHeaderFlyweight.VERSION_FIELD_OFFSET;
 import static java.nio.ByteOrder.BIG_ENDIAN;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,6 +67,7 @@ class HeaderWriterTest
         final int streamId,
         final int termId)
     {
+        defaultHeaderBuffer.putInt(FRAME_LENGTH_FIELD_OFFSET, Integer.MIN_VALUE, LITTLE_ENDIAN);
         defaultHeaderBuffer.putByte(VERSION_FIELD_OFFSET, version);
         defaultHeaderBuffer.putByte(FLAGS_FIELD_OFFSET, flags);
         defaultHeaderBuffer.putShort(TYPE_FIELD_OFFSET, headerType, LITTLE_ENDIAN);
@@ -98,24 +106,104 @@ class HeaderWriterTest
         final int streamId,
         final int termId)
     {
+        defaultHeaderBuffer.putInt(FRAME_LENGTH_FIELD_OFFSET, Integer.MIN_VALUE, LITTLE_ENDIAN);
         defaultHeaderBuffer.putByte(VERSION_FIELD_OFFSET, version);
         defaultHeaderBuffer.putByte(FLAGS_FIELD_OFFSET, flags);
-        defaultHeaderBuffer.putShort(TYPE_FIELD_OFFSET, headerType, BIG_ENDIAN);
-        defaultHeaderBuffer.putInt(SESSION_ID_FIELD_OFFSET, sessionId, BIG_ENDIAN);
-        defaultHeaderBuffer.putInt(STREAM_ID_FIELD_OFFSET, streamId, BIG_ENDIAN);
+        defaultHeaderBuffer.putShort(TYPE_FIELD_OFFSET, headerType, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(SESSION_ID_FIELD_OFFSET, sessionId, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(STREAM_ID_FIELD_OFFSET, streamId, LITTLE_ENDIAN);
 
         final HeaderWriter headerWriter = HeaderWriter.newInstance(defaultHeaderBuffer);
         assertNotEquals(HeaderWriter.class, headerWriter.getClass());
         headerWriter.write(termBuffer, termOffset, frameLength, termId);
 
-        assertEquals(-frameLength, termBuffer.getInt(termOffset + FRAME_LENGTH_FIELD_OFFSET, BIG_ENDIAN));
+        assertEquals(-frameLength, termBuffer.getInt(termOffset + FRAME_LENGTH_FIELD_OFFSET, LITTLE_ENDIAN));
         assertEquals(version, termBuffer.getByte(termOffset + VERSION_FIELD_OFFSET));
         assertEquals(flags, termBuffer.getByte(termOffset + FLAGS_FIELD_OFFSET));
-        assertEquals(headerType, termBuffer.getShort(termOffset + TYPE_FIELD_OFFSET, BIG_ENDIAN));
-        assertEquals(termOffset, termBuffer.getInt(termOffset + TERM_OFFSET_FIELD_OFFSET, BIG_ENDIAN));
-        assertEquals(sessionId, termBuffer.getInt(termOffset + SESSION_ID_FIELD_OFFSET, BIG_ENDIAN));
-        assertEquals(streamId, termBuffer.getInt(termOffset + STREAM_ID_FIELD_OFFSET, BIG_ENDIAN));
-        assertEquals(termId, termBuffer.getInt(termOffset + TERM_ID_FIELD_OFFSET, BIG_ENDIAN));
+        assertEquals(headerType, termBuffer.getShort(termOffset + TYPE_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termOffset, termBuffer.getInt(termOffset + TERM_OFFSET_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(sessionId, termBuffer.getInt(termOffset + SESSION_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(streamId, termBuffer.getInt(termOffset + STREAM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termId, termBuffer.getInt(termOffset + TERM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "100,8,5,9,352,-777,-1000,-33",
+        "-99,-2,7,1,8,42,3,89",
+        "123,0,0,0,0,0,0,0",
+        "32,1,-128,4,96,2147483647,-2147483648,-2147483648",
+    })
+    @EnabledIf("littleEndian")
+    void shouldEncodeHeaderUsingLittleEndianByteOrderExclusive(
+        final int length,
+        final byte version,
+        final byte flags,
+        final short headerType,
+        final int termOffset,
+        final int sessionId,
+        final int streamId,
+        final int termId)
+    {
+        defaultHeaderBuffer.putInt(FRAME_LENGTH_FIELD_OFFSET, Integer.MAX_VALUE, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putByte(VERSION_FIELD_OFFSET, version);
+        defaultHeaderBuffer.putByte(FLAGS_FIELD_OFFSET, flags);
+        defaultHeaderBuffer.putShort(TYPE_FIELD_OFFSET, headerType, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(SESSION_ID_FIELD_OFFSET, sessionId, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(STREAM_ID_FIELD_OFFSET, streamId, LITTLE_ENDIAN);
+
+        final HeaderWriter headerWriter = HeaderWriter.newInstance(defaultHeaderBuffer);
+        assertEquals(HeaderWriter.class, headerWriter.getClass());
+        headerWriter.writeExclusive(termBuffer, termOffset, length, termId);
+
+        assertEquals(length, termBuffer.getInt(termOffset + FRAME_LENGTH_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(version, termBuffer.getByte(termOffset + VERSION_FIELD_OFFSET));
+        assertEquals(flags, termBuffer.getByte(termOffset + FLAGS_FIELD_OFFSET));
+        assertEquals(headerType, termBuffer.getShort(termOffset + TYPE_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termOffset, termBuffer.getInt(termOffset + TERM_OFFSET_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(sessionId, termBuffer.getInt(termOffset + SESSION_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(streamId, termBuffer.getInt(termOffset + STREAM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termId, termBuffer.getInt(termOffset + TERM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+    }
+
+
+    @ParameterizedTest
+    @CsvSource({
+        "100,8,5,9,352,-777,-1000,-33",
+        "-99,-2,7,1,8,42,3,89",
+        "123,0,0,0,0,0,0,0",
+        "32,1,-128,4,96,2147483647,-2147483648,-2147483648",
+    })
+    @EnabledIf("bigEndian")
+    void shouldEncodeHeaderUsingBigEndianByteOrderExclusive(
+        final int length,
+        final byte version,
+        final byte flags,
+        final short headerType,
+        final int termOffset,
+        final int sessionId,
+        final int streamId,
+        final int termId)
+    {
+        defaultHeaderBuffer.putInt(FRAME_LENGTH_FIELD_OFFSET, Integer.MAX_VALUE, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putByte(VERSION_FIELD_OFFSET, version);
+        defaultHeaderBuffer.putByte(FLAGS_FIELD_OFFSET, flags);
+        defaultHeaderBuffer.putShort(TYPE_FIELD_OFFSET, headerType, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(SESSION_ID_FIELD_OFFSET, sessionId, LITTLE_ENDIAN);
+        defaultHeaderBuffer.putInt(STREAM_ID_FIELD_OFFSET, streamId, LITTLE_ENDIAN);
+
+        final HeaderWriter headerWriter = HeaderWriter.newInstance(defaultHeaderBuffer);
+        assertNotEquals(HeaderWriter.class, headerWriter.getClass());
+        headerWriter.writeExclusive(termBuffer, termOffset, length, termId);
+
+        assertEquals(length, termBuffer.getInt(termOffset + FRAME_LENGTH_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(version, termBuffer.getByte(termOffset + VERSION_FIELD_OFFSET));
+        assertEquals(flags, termBuffer.getByte(termOffset + FLAGS_FIELD_OFFSET));
+        assertEquals(headerType, termBuffer.getShort(termOffset + TYPE_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termOffset, termBuffer.getInt(termOffset + TERM_OFFSET_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(sessionId, termBuffer.getInt(termOffset + SESSION_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(streamId, termBuffer.getInt(termOffset + STREAM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
+        assertEquals(termId, termBuffer.getInt(termOffset + TERM_ID_FIELD_OFFSET, LITTLE_ENDIAN));
     }
 
     private static boolean littleEndian()
