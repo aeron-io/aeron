@@ -19,7 +19,6 @@
 #define _GNU_SOURCE
 #endif
 
-#include <sys/stat.h>
 #include <fcntl.h>
 #include <string.h>
 #include <stdlib.h>
@@ -64,12 +63,6 @@
 #define MAP_FAILED ((void *)-1)
 
 #define MAP_SHARED 0x01
-#define S_IRUSR _S_IREAD
-#define S_IWUSR _S_IWRITE
-#define S_IRGRP 0
-#define S_IWGRP 0
-#define S_IROTH 0
-#define S_IWOTH 0
 
 static int aeron_mmap(aeron_mapped_file_t *mapping, int fd, bool pre_touch, bool read_only)
 {
