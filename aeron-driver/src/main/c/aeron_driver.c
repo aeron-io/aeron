@@ -1438,6 +1438,16 @@ int aeron_driver_close(aeron_driver_t *driver)
         return -1;
     }
 
+    // Reject before stopping any runner, so a rejected close leaves every runner's state unchanged.
+    for (int i = 0; i < AERON_AGENT_RUNNER_MAX; i++)
+    {
+        if (aeron_agent_runs_on_current_thread(&driver->runners[i]))
+        {
+            AERON_SET_ERR(EDEADLK, "%s", "driver cannot be closed from one of its own agent threads");
+            return -1;
+        }
+    }
+
     for (int i = AERON_AGENT_RUNNER_MAX - 1; i >= 0; i--)
     {
         if (aeron_agent_stop(&driver->runners[i]) < 0)

@@ -118,4 +118,6 @@ int aeron_agent_stop(aeron_agent_runner_t *runner);
 
 int aeron_agent_close(aeron_agent_runner_t *runner);
 
+bool aeron_agent_runs_on_current_thread(aeron_agent_runner_t *runner);
+
 #endif //AERON_AGENT_H

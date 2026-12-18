@@ -410,6 +410,10 @@ void aeron_main_idle_strategy(aeron_t *client, int work_count);
 /**
  * Close and delete aeron_t struct.
  *
+ * When the client runs its own conductor thread (not invoker mode), calling this from that thread, e.g. from a
+ * callback, fails with aeron_errcode() set to EDEADLK and frees nothing: the caller still owns the client and must
+ * close it later from another thread. In invoker mode, do not call this from a callback.
+ *
  * @param client to close and delete
  * @return 0 for success and -1 for error.
  */

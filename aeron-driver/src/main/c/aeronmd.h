@@ -1112,6 +1112,11 @@ void aeron_driver_main_idle_strategy(aeron_driver_t *driver, int work_count);
 /**
  * Close and delete aeron_driver_t struct.
  *
+ * Calling this from one of the driver's own agent threads, e.g. from the termination hook, fails with
+ * aeron_errcode() set to EDEADLK before any agent is stopped and frees nothing: the caller still owns the driver and
+ * must close it later from another thread. When the caller runs the driver's duty cycle itself, do not call this
+ * from a driver callback.
+ *
  * @param driver to close and delete
  * @return 0 for success and -1 for error.
  */

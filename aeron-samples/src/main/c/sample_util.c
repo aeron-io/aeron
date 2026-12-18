@@ -127,7 +127,10 @@ int rate_reporter_start(rate_reporter_t *reporter, on_rate_report_t on_report)
 
 int rate_reporter_halt(rate_reporter_t *reporter)
 {
-    aeron_agent_stop(&reporter->runner);
+    if (aeron_agent_stop(&reporter->runner) < 0)
+    {
+        return -1;
+    }
     aeron_agent_close(&reporter->runner);
 
     return 0;
