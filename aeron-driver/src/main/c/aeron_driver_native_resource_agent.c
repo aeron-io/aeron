@@ -459,7 +459,8 @@ void aeron_driver_native_resource_agent_on_map_log_buffer(
         cmd->log_file_name,
         cmd->is_sparse,
         cmd->term_length,
-        native_resource_agent->context->file_page_size) < 0)
+        native_resource_agent->context->file_page_size,
+        native_resource_agent->context->file_permission_mode) < 0)
     {
         AERON_APPEND_ERR("error mapping log buffer file: %s", cmd->log_file_name);
         aeron_free(mapped_raw_log);

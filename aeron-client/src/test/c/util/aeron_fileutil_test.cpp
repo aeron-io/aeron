@@ -24,7 +24,8 @@ extern "C"
 #include "util/aeron_fileutil.h"
 #include "util/aeron_error.h"
 
-int aeron_create_file(const char *path, size_t length, bool sparse_file);
+#define FILE_PERMISSION_MODE_DEFAULT (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
+int aeron_create_file(const char *path, size_t length, bool sparse_file, int permissions);
 }
 
 #ifdef _MSC_VER
@@ -50,7 +51,7 @@ static bool probe_sparse_file_support(const char *dir)
     char probe_path[1024];
     snprintf(probe_path, sizeof(probe_path), "%s%saeron_sparse_probe", dir, AERON_FILE_SEP_STR);
     aeron_delete_file(probe_path); // sweep up any stale file from a prior crashed run
-    int fd = aeron_create_file(probe_path, 4096, true);
+    int fd = aeron_create_file(probe_path, 4096, true, FILE_PERMISSION_MODE_DEFAULT);
     if (fd < 0)
     {
         aeron_err_clear();
@@ -93,7 +94,7 @@ TEST_F(FileUtilTest, rawLogFreeShouldUnmapAndDeleteLogFile)
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_free_unused_file.log";
     const size_t file_length = 16384;
-    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, 4096, 4096)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, 4096, 4096, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_raw_log.mapped_file.addr);
     EXPECT_EQ(file_length, mapped_raw_log.mapped_file.length);
@@ -112,7 +113,7 @@ TEST_F(FileUtilTest, rawLogFreeShouldNotDeleteFileIfUnmapFails)
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_free_unmap_fails.log";
     const size_t file_length = 16384;
-    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, 4096, 4096)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, 4096, 4096, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     const auto mapped_addr = mapped_raw_log.mapped_file.addr;
     mapped_raw_log.mapped_file.addr = reinterpret_cast<void *>(-1);
 
@@ -157,7 +158,7 @@ TEST_F(FileUtilTest, mapNewFileShouldHandleFilesBiggerThan2GB)
     const char *file = "test_map_new_file_big_size.log";
     const size_t file_length = 3221225472;
     mapped_file.length = file_length;
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
@@ -178,7 +179,7 @@ TEST_F(FileUtilTest, mapExistingFileShouldHandleFilesBiggerThan2GB)
     const char *file = "test_map_existing_file_big_size.log";
     const size_t file_length = 2500000000;
     mapped_file.length = file_length;
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
     ASSERT_EQ(0, aeron_map_existing_file(&mapped_file, file)) << aeron_errmsg();
@@ -201,7 +202,7 @@ TEST_F(FileUtilTest, rawLogMapShouldHandleMaxTermBufferLengthAndMaxPageSize)
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_raw_log_map_new_file_max_buffer_length.log";
     const size_t file_length = 4294967296;
-    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, AERON_LOGBUFFER_TERM_MAX_LENGTH, AERON_PAGE_MAX_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, AERON_LOGBUFFER_TERM_MAX_LENGTH, AERON_PAGE_MAX_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_raw_log.mapped_file.addr);
     EXPECT_EQ(file_length, mapped_raw_log.mapped_file.length);
@@ -230,7 +231,7 @@ TEST_F(FileUtilTest, rawLogMapExistingShouldHandleMaxTermBufferLength)
     const size_t file_length = 3223322624;
     const size_t term_length = AERON_LOGBUFFER_TERM_MAX_LENGTH;
     const size_t page_size = 2 * 1024 * 1024;
-    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, term_length, page_size)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, true, term_length, page_size, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     auto logbuffer_metadata = (aeron_logbuffer_metadata_t *)(mapped_raw_log.log_meta_data.addr);
     logbuffer_metadata->term_length = (int32_t)term_length;
     logbuffer_metadata->page_size = (int32_t)page_size;
@@ -266,7 +267,7 @@ TEST_F(FileUtilTest, rawLogMapExistingShouldRejectFileShorterThanMetadata)
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_raw_log_map_existing_short_file.log";
     aeron_mapped_file_t mapped_file = { nullptr, 100 };
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_LOGBUFFER_META_DATA_LENGTH)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_LOGBUFFER_META_DATA_LENGTH, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
 
     EXPECT_EQ(-1, aeron_raw_log_map_existing(&mapped_raw_log, file, false));
@@ -284,7 +285,7 @@ TEST_F(FileUtilTest, rawLogMapExistingShouldRejectFileShorterThanItsTerms)
     const char *file = "test_raw_log_map_existing_short_terms.log";
     const size_t file_length = AERON_LOGBUFFER_TERM_MIN_LENGTH + AERON_LOGBUFFER_META_DATA_LENGTH;
     aeron_mapped_file_t mapped_file = { nullptr, file_length };
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     auto metadata = (aeron_logbuffer_metadata_t *)((uint8_t *)mapped_file.addr + AERON_LOGBUFFER_TERM_MIN_LENGTH);
     metadata->term_length = AERON_LOGBUFFER_TERM_MIN_LENGTH;
     metadata->page_size = AERON_PAGE_MIN_SIZE;
@@ -301,7 +302,7 @@ TEST_F(FileUtilTest, mapNewFileShouldCreateANonSparseFile)
     const char *file = "test_map_new_file_non_sparse.log";
     const size_t file_length = 64 * 1024;
     mapped_file.length = file_length;
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
@@ -320,7 +321,7 @@ TEST_F(FileUtilTest, secondUnmapShouldNotUnmapALaterMappingAtTheSameAddress)
     aeron_mapped_file_t mapped_file = {};
     const char *file = "test_unmap_twice.log";
     mapped_file.length = AERON_PAGE_MIN_SIZE;
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, true, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
     ASSERT_EQ(0, aeron_unmap(&mapped_file)) << aeron_errmsg();
     EXPECT_EQ(nullptr, mapped_file.addr);
 
@@ -340,7 +341,7 @@ TEST_F(FileUtilTest, rawLogMapShouldCreateNonSparseFile)
     const char *file = "test_raw_log_map_non_sparse_file.log";
     const size_t file_length = 3149824;
     const size_t term_length = 1024 * 1024;
-    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, false, term_length, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_raw_log_map(&mapped_raw_log, file, false, term_length, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_raw_log.mapped_file.addr);
     EXPECT_EQ(file_length, mapped_raw_log.mapped_file.length);
@@ -368,7 +369,7 @@ TEST_F(FileUtilTest, shouldMsyncMappedFile)
     const char *file = "test.txt";
     const size_t file_length = 1024 * 512;
     mapped_file.length = file_length;
-    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_map_new_file(&mapped_file, file, false, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT)) << aeron_errmsg();
 
     EXPECT_NE(nullptr, mapped_file.addr);
     EXPECT_EQ(file_length, mapped_file.length);
@@ -439,7 +440,7 @@ TEST_F(FileUtilTest, shouldNotDestroyDataWhilePreTouching)
     auto *file_name = "test_pre_touch.dat";
     int32_t term_length = 64 * 1024;
 
-    ASSERT_EQ(0, aeron_raw_log_map(&first_mapping, file_name, false, term_length, AERON_PAGE_MIN_SIZE));
+    ASSERT_EQ(0, aeron_raw_log_map(&first_mapping, file_name, false, term_length, AERON_PAGE_MIN_SIZE, FILE_PERMISSION_MODE_DEFAULT));
     EXPECT_EQ(term_length, first_mapping.term_length);
     EXPECT_EQ(AERON_LOGBUFFER_META_DATA_LENGTH, first_mapping.log_meta_data.length);
 
