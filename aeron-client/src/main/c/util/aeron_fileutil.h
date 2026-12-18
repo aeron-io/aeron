@@ -73,10 +73,17 @@ void *aeron_open_file_append(const char *path);
 #include <process.h>
 #include <winsock2.h>
 #include <windows.h>
+#include <sys/stat.h>
 
 #define S_IRWXU 0
 #define S_IRWXG 0
 #define S_IRWXO 0
+#define S_IRUSR _S_IREAD
+#define S_IWUSR _S_IWRITE
+#define S_IRGRP 0
+#define S_IWGRP 0
+#define S_IROTH 0
+#define S_IWOTH 0
 
 #define AERON_FILEUTIL_ERROR_ENOSPC ERROR_DISK_FULL
 
