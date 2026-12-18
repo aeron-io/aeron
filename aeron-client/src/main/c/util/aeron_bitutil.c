@@ -22,6 +22,11 @@
 #endif
 #endif
 
+#include "util/aeron_platform.h"
+#if defined(AERON_COMPILER_MSVC)
+#define _CRT_RAND_S
+#endif
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -33,11 +38,6 @@
 #endif
 
 #include "util/aeron_bitutil.h"
-#include "util/aeron_platform.h"
-
-#if defined(AERON_COMPILER_MSVC)
-#define _CRT_RAND_S
-#endif
 
 #ifndef HAVE_ARC4RANDOM
 #ifdef HAVE_DEV_URANDOM
