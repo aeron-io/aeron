@@ -25,6 +25,7 @@
 #include <errno.h>
 
 #include "aeronc.h"
+#include "aeron_alloc.h"
 #include "aeron_client_error.h"
 #include "aeron_archive_client_error.h"
 #include "concurrent/aeron_thread.h"
