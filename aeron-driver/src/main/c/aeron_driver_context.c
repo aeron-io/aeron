@@ -42,6 +42,7 @@
 #include "agent/aeron_driver_agent.h"
 #include "util/aeron_dlopen.h"
 #include "media/aeron_debug_channel_endpoint_configuration.h"
+#include "util/aeron_fileutil.h"
 
 aeron_threading_mode_t aeron_config_parse_threading_mode(const char *threading_mode, aeron_threading_mode_t def)
 {
