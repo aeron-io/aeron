@@ -233,7 +233,7 @@ int aeron_driver_ensure_dir_is_recreated(aeron_driver_context_t *context)
         }
     }
 
-    if (aeron_mkdir_recursive(dirname, S_IRWXU | S_IRWXG | S_IRWXO) != 0)
+    if (aeron_mkdir_recursive(dirname, context->directory_permission_mode) != 0)
     {
         AERON_APPEND_ERR("Failed to mkdir aeron directory: %s", dirname);
         return -1;
@@ -245,7 +245,7 @@ int aeron_driver_ensure_dir_is_recreated(aeron_driver_context_t *context)
         return -1;
     }
 
-    if (aeron_mkdir_recursive(filename, S_IRWXU | S_IRWXG | S_IRWXO) != 0)
+    if (aeron_mkdir_recursive(filename, context->directory_permission_mode) != 0)
     {
         AERON_APPEND_ERR("Failed to mkdir publications directory: %s", filename);
         return -1;
@@ -257,7 +257,7 @@ int aeron_driver_ensure_dir_is_recreated(aeron_driver_context_t *context)
         return -1;
     }
 
-    if (aeron_mkdir_recursive(filename, S_IRWXU | S_IRWXG | S_IRWXO) != 0)
+    if (aeron_mkdir_recursive(filename, context->directory_permission_mode) != 0)
     {
         AERON_APPEND_ERR("Failed to mkdir images directory: %s", filename);
         return -1;
@@ -330,7 +330,7 @@ int aeron_driver_create_cnc_file(aeron_driver_t *driver)
     }
 
     // codeql[cpp/path-injection]
-    if (aeron_map_new_file(&driver->context->cnc_map, path, true, driver->context->file_page_size) < 0)
+    if (aeron_map_new_file(&driver->context->cnc_map, path, true, driver->context->file_page_size, driver->context->file_permission_mode) < 0)
     {
         AERON_APPEND_ERR("CnC file: %s", path);
         return -1;
@@ -356,7 +356,7 @@ int aeron_driver_create_loss_report_file(aeron_driver_t *driver)
     }
 
     // codeql[cpp/path-injection]
-    if (aeron_map_new_file(&driver->context->loss_report, buffer, true, driver->context->file_page_size) < 0)
+    if (aeron_map_new_file(&driver->context->loss_report, buffer, true, driver->context->file_page_size, driver->context->file_permission_mode) < 0)
     {
         AERON_APPEND_ERR("could not map loss report file: %s", buffer);
         return -1;
@@ -689,6 +689,8 @@ void aeron_driver_context_print_configuration(aeron_driver_context_t *context)
         context->receiver_wildcard_port_manager.low_port, context->receiver_wildcard_port_manager.high_port);
     AERON_FPRINTF(fpout, "\n    enable_experimental_features=%s", context->enable_experimental_features ? "true" : "false");
     AERON_FPRINTF(fpout, "\n    stream_session_limit=%" PRId32, context->stream_session_limit);
+    AERON_FPRINTF(fpout, "\n    directory_permission_mode=%o", context->directory_permission_mode);
+    AERON_FPRINTF(fpout, "\n    file_permission_mode=%o", context->file_permission_mode);
 
     const aeron_udp_channel_transport_bindings_t *bindings = context->udp_channel_transport_bindings;
     if (NULL != bindings)
@@ -914,6 +916,11 @@ int aeron_driver_init(aeron_driver_t **driver, aeron_driver_context_t *context)
     }
 
     if (aeron_driver_validate_sufficient_socket_buffer_lengths(_driver) < 0)
+    {
+        goto error;
+    }
+
+    if (aeron_driver_context_validate_permission_modes(_driver->context) < 0)
     {
         goto error;
     }

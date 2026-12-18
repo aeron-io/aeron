@@ -1934,7 +1934,7 @@ protected:
     }
 
     static int blockRawLogMapping(
-        aeron_mapped_raw_log_t *log, const char *path, bool use_sparse_file, std::uint64_t term_length, std::uint64_t page_size)
+        aeron_mapped_raw_log_t *log, const char *path, bool use_sparse_file, std::uint64_t term_length, std::uint64_t page_size, int permissions)
     {
         aeron_c_system_test_async_logbuffer_delay_start_block.store(true);
 
@@ -1943,7 +1943,7 @@ protected:
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
-        return aeron_raw_log_map(log, path, use_sparse_file, term_length, page_size);
+        return aeron_raw_log_map(log, path, use_sparse_file, term_length, page_size, permissions);
     }
 
     static bool sendSetupFrame()

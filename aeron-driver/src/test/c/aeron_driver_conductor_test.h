@@ -108,7 +108,7 @@ static void test_increment_nano_time(int64_t delta_ns)
 }
 
 static int test_malloc_raw_log_map(
-    aeron_mapped_raw_log_t *log, const char *path, bool use_sparse_file, uint64_t term_length, uint64_t page_size)
+    aeron_mapped_raw_log_t *log, const char *path, bool use_sparse_file, uint64_t term_length, uint64_t page_size, int permisssions)
 {
     uint64_t log_length = aeron_logbuffer_compute_log_length(term_length, page_size);
 
