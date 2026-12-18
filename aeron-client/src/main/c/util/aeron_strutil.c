@@ -30,6 +30,7 @@
 #define AERON_DLL_EXPORTS
 
 #include "util/aeron_strutil.h"
+#include "aeron_windows.h"
 
 void aeron_format_date(char *str, size_t count, int64_t timestamp)
 {
