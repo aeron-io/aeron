@@ -26,6 +26,7 @@ extern "C"
 #include "aeron_log_buffer.h"
 }
 
+#define FILE_PERMISSION_MODE_DEFAULT (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
 #define FILE_PAGE_SIZE (4 * 1024)
 
 #define INITIAL_TERM_ID (1234)
@@ -48,7 +49,7 @@ void createLogFile(const std::string &filename, const int32_t term_length, const
     aeron_mapped_file_t mappedFile =
         { nullptr, term_length * 3 + AERON_LOGBUFFER_META_DATA_LENGTH };
 
-    if (aeron_map_new_file(&mappedFile, filename.c_str(), false, FILE_PAGE_SIZE) < 0)
+    if (aeron_map_new_file(&mappedFile, filename.c_str(), false, FILE_PAGE_SIZE, FILE_PERMISSION_MODE_DEFAULT) < 0)
     {
         throw std::runtime_error("could not create log file: " + std::string(aeron_errmsg()));
     }

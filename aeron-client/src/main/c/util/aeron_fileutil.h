@@ -41,7 +41,7 @@ int aeron_is_directory(const char *path);
 int aeron_delete_directory(const char *directory);
 int aeron_mkdir_recursive(const char *pathname, int permission);
 
-int aeron_map_new_file(aeron_mapped_file_t *mapped_file, const char *path, bool fill_with_zeroes, uint64_t page_size);
+int aeron_map_new_file(aeron_mapped_file_t *mapped_file, const char *path, bool fill_with_zeroes, uint64_t page_size, int permissions);
 int aeron_map_existing_file(aeron_mapped_file_t *mapped_file, const char *path);
 int aeron_map_readonly_file(aeron_mapped_file_t *mapped_file, const char *path);
 int aeron_unmap(aeron_mapped_file_t *mapped_file);
@@ -117,7 +117,7 @@ size_t aeron_temp_filename(char *filename, size_t length);
  */
 const char *aeron_temp_dir(const char *dir_template);
 
-typedef int (*aeron_raw_log_map_func_t)(aeron_mapped_raw_log_t *, const char *, bool, uint64_t, uint64_t);
+typedef int (*aeron_raw_log_map_func_t)(aeron_mapped_raw_log_t *, const char *, bool, uint64_t, uint64_t, int);
 typedef bool (*aeron_raw_log_free_func_t)(aeron_mapped_raw_log_t *, const char *filename);
 
 int aeron_raw_log_map(
@@ -125,7 +125,8 @@ int aeron_raw_log_map(
     const char *path,
     bool use_sparse_files,
     uint64_t term_length,
-    uint64_t page_size);
+    uint64_t page_size,
+    int permissions);
 
 int aeron_raw_log_map_existing(aeron_mapped_raw_log_t *mapped_raw_log, const char *path, bool pre_touch);
 
