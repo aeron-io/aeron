@@ -17,6 +17,7 @@ package io.aeron;
 
 import io.aeron.driver.MediaDriver;
 import io.aeron.driver.ThreadingMode;
+import io.aeron.driver.status.MdcDestinations;
 import io.aeron.exceptions.RegistrationException;
 import io.aeron.logbuffer.FragmentHandler;
 import io.aeron.logbuffer.Header;
@@ -31,6 +32,7 @@ import org.agrona.ErrorHandler;
 import org.agrona.collections.MutableInteger;
 import org.agrona.collections.MutableLong;
 import org.agrona.concurrent.UnsafeBuffer;
+import org.agrona.concurrent.status.CountersReader;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +49,7 @@ import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.lessThan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
@@ -666,6 +669,46 @@ class MultiDestinationCastTest
             final long correlationId = mdc.asyncRemoveDestination(registrationId1);
             Tests.await("Command Active", () -> !clientA.isCommandActive(correlationId));
             Tests.await("Disconnected", () -> !sub1.isConnected(), () -> !mdc.isConnected());
+        }
+    }
+
+    @Test
+    @InterruptAfter(10)
+    @SlowTest
+    void shouldSecondConcurrentPublicationBeAbleAddAndRemoveDestinations()
+    {
+        launch(Tests::onError);
+
+        final long channelTag = 72103;
+        final String channel = new ChannelUriStringBuilder(PUB_MDC_MANUAL_URI).tags(Long.toString(channelTag)).build();
+        final String endpointOne = "aeron:udp?endpoint=localhost:30217";
+        final String endpointTwo = "aeron:udp?endpoint=localhost:20123";
+
+        try (ConcurrentPublication originalPublication = clientA.addPublication(channel, STREAM_ID))
+        {
+            publication = clientA.addPublication(channel, STREAM_ID);
+            assertEquals(originalPublication.originalRegistrationId(), publication.originalRegistrationId());
+
+            final CountersReader clientACounters = clientA.countersReader();
+            final int mdcCounterId = clientACounters.findByTypeIdAndRegistrationId(
+                MdcDestinations.MDC_DESTINATIONS_COUNTER_TYPE_ID, originalPublication.originalRegistrationId());
+            assertNotEquals(Aeron.NULL_VALUE, mdcCounterId);
+            assertEquals(0, clientACounters.getCounterValue(mdcCounterId));
+
+            publication.addDestination(endpointOne);
+            final long asyncAddRegistrationId = publication.asyncAddDestination(endpointTwo);
+            Tests.await(() -> !clientA.isCommandActive(asyncAddRegistrationId));
+            Tests.await(() -> 2 == clientACounters.getCounterValue(mdcCounterId));
+
+            subscriptionA = clientB.addSubscription(endpointOne, STREAM_ID);
+            subscriptionB = clientB.addSubscription(endpointTwo, STREAM_ID);
+            Tests.awaitConnected(subscriptionA);
+            Tests.awaitConnected(subscriptionB);
+
+            publication.removeDestination(endpointOne);
+            final long asyncRmvRegistrationId = publication.asyncRemoveDestination(endpointTwo);
+            Tests.await(() -> !clientA.isCommandActive(asyncRmvRegistrationId));
+            Tests.await(() -> 0 == clientACounters.getCounterValue(mdcCounterId));
         }
     }
 

@@ -625,7 +625,7 @@ public abstract class Publication implements AutoCloseable
             throw new AeronException("Publication is closed");
         }
 
-        return conductor.asyncAddDestination(registrationId, endpointChannel);
+        return conductor.asyncAddDestination(originalRegistrationId, endpointChannel);
     }
 
     /**
@@ -644,7 +644,7 @@ public abstract class Publication implements AutoCloseable
             throw new AeronException("Publication is closed");
         }
 
-        return conductor.asyncRemoveDestination(registrationId, endpointChannel);
+        return conductor.asyncRemoveDestination(originalRegistrationId, endpointChannel);
     }
 
     /**
@@ -663,7 +663,7 @@ public abstract class Publication implements AutoCloseable
             throw new AeronException("Publication is closed");
         }
 
-        return conductor.asyncRemoveDestination(registrationId, destinationRegistrationId);
+        return conductor.asyncRemoveDestination(originalRegistrationId, destinationRegistrationId);
     }
 
     void internalClose()
