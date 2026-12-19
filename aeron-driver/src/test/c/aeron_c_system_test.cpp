@@ -15,6 +15,9 @@
  */
 
 #include <functional>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
@@ -2105,4 +2108,73 @@ TEST_F(BlockLogbufferCreationTest, shouldNotUseFreedReceiverEndpointIfReceiverEn
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         ASSERT_LT(aeron_epoch_clock(), deadline_ms) << "Timed out waiting to release endpoints";
     }
+}
+
+struct close_from_conductor_attempt_t
+{
+    aeron_t *client = nullptr;
+    std::atomic<bool> attempted{ false };
+    int result = 0;
+    int errcode = 0;
+    std::string errmsg;
+};
+
+TEST_F(CSystemTest, shouldRejectCloseFromClientConductorThreadAndStayUsable)
+{
+    close_from_conductor_attempt_t attempt;
+    aeron_async_add_publication_t *async = nullptr;
+
+    ASSERT_EQ(0, aeron_context_init(&m_context));
+
+    auto on_new_publication = [](void *clientd, const char *, int32_t, int32_t, int64_t)
+    {
+        auto closeAttempt = static_cast<close_from_conductor_attempt_t *>(clientd);
+        closeAttempt->result = aeron_close(closeAttempt->client);
+        closeAttempt->errcode = aeron_errcode();
+        closeAttempt->errmsg = aeron_errmsg();
+        closeAttempt->attempted.store(true);
+    };
+    ASSERT_EQ(0, aeron_context_set_on_new_publication(m_context, on_new_publication, &attempt));
+
+    ASSERT_EQ(0, aeron_init(&m_aeron, m_context));
+    attempt.client = m_aeron;
+    ASSERT_EQ(0, aeron_start(m_aeron));
+
+    ASSERT_EQ(0, aeron_async_add_publication(&async, m_aeron, "aeron:ipc", STREAM_ID));
+    const auto callbackDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!attempt.attempted.load())
+    {
+        // The callback may be blocked closing its own client: abort so it cannot outlive the test's state.
+        if (std::chrono::steady_clock::now() > callbackDeadline)
+        {
+            std::fprintf(stderr, "aeron_close from on_new_publication did not return within 5s\n");
+            std::abort();
+        }
+        std::this_thread::yield();
+    }
+
+    EXPECT_EQ(-1, attempt.result);
+    EXPECT_EQ(EDEADLK, attempt.errcode);
+    EXPECT_THAT(attempt.errmsg, HasSubstr("cannot be stopped from its own thread"));
+    EXPECT_FALSE(aeron_is_closed(m_aeron));
+
+    aeron_publication_t *publication = awaitPublicationOrError(async);
+    ASSERT_TRUE(publication) << aeron_errmsg();
+
+    aeron_async_add_subscription_t *asyncSub = nullptr;
+    ASSERT_EQ(0, aeron_async_add_subscription(
+        &asyncSub, m_aeron, "aeron:ipc", STREAM_ID, nullptr, nullptr, nullptr, nullptr));
+    aeron_subscription_t *subscription = nullptr;
+    const auto subscriptionDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    int poll_result;
+    while (0 == (poll_result = aeron_async_add_subscription_poll(&subscription, asyncSub)))
+    {
+        ASSERT_LT(std::chrono::steady_clock::now(), subscriptionDeadline)
+            << "client conductor stopped after the rejected close";
+        std::this_thread::yield();
+    }
+    ASSERT_EQ(1, poll_result) << aeron_errmsg();
+
+    EXPECT_EQ(0, aeron_subscription_close(subscription, nullptr, nullptr));
+    EXPECT_EQ(0, aeron_publication_close(publication, nullptr, nullptr));
 }

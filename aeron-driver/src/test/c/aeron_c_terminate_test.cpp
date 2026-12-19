@@ -14,8 +14,13 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <cmath>
+#include <thread>
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 
@@ -23,8 +28,11 @@
 
 extern "C"
 {
+#include "aeron_agent.h"
 #include "aeron_client.h"
 #include "aeron_cnc_file_descriptor.h"
+#include "aeron_driver.h"
+#include "aeron_termination_validator.h"
 #include "util/aeron_error.h"
 #include "util/aeron_fileutil.h"
 }
@@ -241,4 +249,82 @@ TEST_F(TerminateTest, shouldFailIfDriverCommandRingBufferIsFull)
     EXPECT_EQ(-AERON_CLIENT_ERROR_BUFFER_FULL, aeron_errcode());
 
     aeron_unmap(&mapped_file);
+}
+
+struct driver_close_attempt_t
+{
+    aeron_driver_t *driver = nullptr;
+    std::atomic<bool> attempted{ false };
+    int result = 0;
+    int errcode = 0;
+    bool conductorRunning = false;
+    bool senderRunning = false;
+    bool receiverRunning = false;
+    bool nativeResourceAgentRunning = false;
+};
+
+static void closeDriverFromTerminationHook(void *clientd)
+{
+    auto attempt = static_cast<driver_close_attempt_t *>(clientd);
+    if (attempt->attempted.load())
+    {
+        return;
+    }
+
+    attempt->result = aeron_driver_close(attempt->driver);
+    attempt->errcode = aeron_errcode();
+    aeron_agent_runner_t *runners = attempt->driver->runners;
+    attempt->conductorRunning = aeron_agent_is_running(&runners[AERON_AGENT_RUNNER_CONDUCTOR]);
+    attempt->senderRunning = aeron_agent_is_running(&runners[AERON_AGENT_RUNNER_SENDER]);
+    attempt->receiverRunning = aeron_agent_is_running(&runners[AERON_AGENT_RUNNER_RECEIVER]);
+    attempt->nativeResourceAgentRunning = aeron_agent_is_running(&runners[AERON_AGENT_RUNNER_NATIVE_RESOURCE_AGENT]);
+    attempt->attempted.store(true);
+}
+
+TEST(DriverCloseTest, shouldRejectCloseFromConductorThreadBeforeStoppingAnyAgent)
+{
+    driver_close_attempt_t attempt;
+    aeron_driver_context_t *context = nullptr;
+    aeron_driver_t *driver = nullptr;
+
+    char dir[AERON_MAX_PATH] = { 0 };
+    aeron_temp_filename(dir, sizeof(dir));
+
+    ASSERT_EQ(0, aeron_driver_context_init(&context)) << aeron_errmsg();
+    ASSERT_EQ(0, aeron_driver_context_set_dir(context, dir));
+    ASSERT_EQ(0, aeron_driver_context_set_dir_delete_on_start(context, true));
+    ASSERT_EQ(0, aeron_driver_context_set_dir_delete_on_shutdown(context, true));
+    ASSERT_EQ(0, aeron_driver_context_set_threading_mode(context, AERON_THREADING_MODE_DEDICATED));
+    ASSERT_EQ(0, aeron_driver_context_set_driver_termination_validator(
+        context, aeron_driver_termination_validator_default_allow, nullptr));
+    ASSERT_EQ(0, aeron_driver_context_set_driver_termination_hook(context, closeDriverFromTerminationHook, &attempt));
+
+    ASSERT_EQ(0, aeron_driver_init(&driver, context)) << aeron_errmsg();
+    attempt.driver = driver;
+    ASSERT_EQ(0, aeron_driver_start(driver, false)) << aeron_errmsg();
+
+    ASSERT_EQ(1, aeron_context_request_driver_termination(
+        dir, (uint8_t *)TERMINATION_KEY, strlen(TERMINATION_KEY))) << aeron_errmsg();
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!attempt.attempted.load())
+    {
+        // The hook may be blocked joining the conductor from itself: abort so it cannot outlive the test's state.
+        if (std::chrono::steady_clock::now() > deadline)
+        {
+            std::fprintf(stderr, "aeron_driver_close from the termination hook did not return within 5s\n");
+            std::abort();
+        }
+        std::this_thread::yield();
+    }
+
+    EXPECT_EQ(-1, attempt.result);
+    EXPECT_EQ(EDEADLK, attempt.errcode);
+    EXPECT_TRUE(attempt.conductorRunning);
+    EXPECT_TRUE(attempt.senderRunning);
+    EXPECT_TRUE(attempt.receiverRunning);
+    EXPECT_TRUE(attempt.nativeResourceAgentRunning);
+
+    EXPECT_EQ(0, aeron_driver_close(driver)) << aeron_errmsg();
+    EXPECT_EQ(0, aeron_driver_context_close(context)) << aeron_errmsg();
 }

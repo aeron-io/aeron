@@ -392,9 +392,24 @@ int aeron_agent_init(
     return 0;
 }
 
+// A plain thread-local rather than a TLS key: it cannot fail, takes no key from the error subsystem and stays
+// valid until the thread's memory is freed.
+#if defined(AERON_COMPILER_MSVC)
+static __declspec(thread) aeron_agent_runner_t *current_thread_runner = NULL;
+#else
+static _Thread_local aeron_agent_runner_t *current_thread_runner = NULL;
+#endif
+
+bool aeron_agent_runs_on_current_thread(aeron_agent_runner_t *runner)
+{
+    return NULL != runner && runner == current_thread_runner;
+}
+
 static void *agent_main(void *arg)
 {
     aeron_agent_runner_t *runner = (aeron_agent_runner_t *)arg;
+
+    current_thread_runner = runner;
 
     aeron_thread_set_name(runner->role_name);
 
@@ -458,6 +473,14 @@ int aeron_agent_stop(aeron_agent_runner_t *runner)
     if (NULL == runner)
     {
         AERON_SET_ERR(EINVAL, "%s", "runner is null");
+        return -1;
+    }
+
+    // Check before touching running or state: a join from the agent's own thread returns EDEADLK on glibc
+    // and blocks forever on musl and Windows, and the agent may run before the state is set to STARTED.
+    if (aeron_agent_runs_on_current_thread(runner))
+    {
+        AERON_SET_ERR(EDEADLK, "agent %s cannot be stopped from its own thread", runner->role_name);
         return -1;
     }
 

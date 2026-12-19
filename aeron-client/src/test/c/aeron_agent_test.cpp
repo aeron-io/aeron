@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <thread>
 #include <gtest/gtest.h>
 
@@ -404,5 +409,260 @@ TEST_F(AgentTest, shouldExitSilentlyIfDoWorkReturnsNegativeValue)
     EXPECT_EQ(1, idle_counter.load());
     EXPECT_EQ(0, aeron_errcode());
 
+    EXPECT_EQ(0, aeron_agent_close(&runner));
+}
+
+struct self_stop_result_t
+{
+    std::atomic<bool> attempted{ false };
+    int result = 0;
+    int errcode = 0;
+    std::string errmsg;
+    bool runningAfterStop = false;
+
+    void attemptStop(aeron_agent_runner_t *runner)
+    {
+        result = aeron_agent_stop(runner);
+        errcode = aeron_errcode();
+        errmsg = aeron_errmsg();
+        runningAfterStop = aeron_agent_is_running(runner);
+        attempted.store(true);
+    }
+
+    // A stop that never returns means the agent thread is blocked joining itself. Abort rather than return,
+    // so the blocked thread cannot later touch test state that has gone out of scope.
+    void awaitAttemptOrAbort(const char *what) const
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!attempted.load())
+        {
+            if (std::chrono::steady_clock::now() > deadline)
+            {
+                std::fprintf(stderr, "%s did not return within 5s\n", what);
+                std::abort();
+            }
+            std::this_thread::yield();
+        }
+    }
+};
+
+class AgentStopFromOwnThreadTest : public testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        ASSERT_EQ(0, aeron_agent_init(
+            &m_runner,
+            "self-stopper",
+            this,
+            nullptr,
+            nullptr,
+            AgentStopFromOwnThreadTest::doWork,
+            nullptr,
+            aeron_idle_strategy_noop_idle,
+            nullptr));
+        ASSERT_EQ(0, aeron_agent_start(&m_runner));
+        m_selfStop.awaitAttemptOrAbort("stop from the agent thread");
+    }
+
+    void TearDown() override
+    {
+        // A failed stop leaves the agent running with a pointer to this fixture, so it must not be destroyed.
+        if (aeron_agent_stop(&m_runner) < 0)
+        {
+            std::fprintf(stderr, "stop from the test thread failed: %s\n", aeron_errmsg());
+            std::abort();
+        }
+        aeron_agent_close(&m_runner);
+    }
+
+    static int doWork(void *state)
+    {
+        auto self = static_cast<AgentStopFromOwnThreadTest *>(state);
+        if (!self->m_selfStop.attempted.load())
+        {
+            self->m_selfStop.attemptStop(&self->m_runner);
+        }
+        self->m_doWorkCount.fetch_add(1);
+        return 1;
+    }
+
+    aeron_agent_runner_t m_runner = {};
+    self_stop_result_t m_selfStop;
+    std::atomic<size_t> m_doWorkCount{ 0 };
+};
+
+TEST_F(AgentStopFromOwnThreadTest, shouldReturnErrorInsteadOfJoiningItsOwnThread)
+{
+    EXPECT_EQ(-1, m_selfStop.result);
+    EXPECT_EQ(EDEADLK, m_selfStop.errcode);
+    EXPECT_THAT(m_selfStop.errmsg, testing::HasSubstr("agent self-stopper cannot be stopped from its own thread"));
+}
+
+TEST_F(AgentStopFromOwnThreadTest, shouldLeaveAgentRunningAfterRejectedStop)
+{
+    EXPECT_TRUE(m_selfStop.runningAfterStop);
+    EXPECT_TRUE(aeron_agent_is_running(&m_runner));
+    EXPECT_EQ(AERON_AGENT_STATE_STARTED, m_runner.state);
+}
+
+TEST_F(AgentStopFromOwnThreadTest, shouldKeepDoingWorkAfterRejectedStop)
+{
+    const size_t countAfterRejectedStop = m_doWorkCount.load();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (m_doWorkCount.load() < countAfterRejectedStop + 10)
+    {
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline) << "agent stopped doing work";
+        std::this_thread::yield();
+    }
+}
+
+TEST_F(AgentStopFromOwnThreadTest, shouldStopFromAnotherThreadAfterRejectedStop)
+{
+    aeron_err_clear();
+
+    EXPECT_EQ(0, aeron_agent_stop(&m_runner)) << aeron_errmsg();
+    EXPECT_EQ(AERON_AGENT_STATE_STOPPED, m_runner.state);
+    EXPECT_FALSE(aeron_agent_is_running(&m_runner));
+    EXPECT_EQ(0, aeron_errcode());
+}
+
+TEST_F(AgentTest, shouldRejectStopFromOnStart)
+{
+    struct on_start_state_t
+    {
+        aeron_agent_runner_t *runner;
+        self_stop_result_t selfStop;
+    };
+
+    aeron_agent_runner_t runner = {};
+    on_start_state_t onStartState;
+    onStartState.runner = &runner;
+
+    aeron_agent_on_start_func_t on_start = [](void *state, const char *)
+    {
+        auto s = static_cast<on_start_state_t *>(state);
+        s->selfStop.attemptStop(s->runner);
+    };
+    aeron_agent_do_work_func_t do_work = [](void *){ return 0; };
+
+    ASSERT_EQ(0, aeron_agent_init(
+        &runner, "early-stopper", nullptr, on_start, &onStartState, do_work, nullptr, aeron_idle_strategy_noop_idle, nullptr));
+    ASSERT_EQ(0, aeron_agent_start(&runner));
+    onStartState.selfStop.awaitAttemptOrAbort("stop from on_start");
+
+    EXPECT_EQ(-1, onStartState.selfStop.result);
+    EXPECT_EQ(EDEADLK, onStartState.selfStop.errcode);
+    EXPECT_TRUE(onStartState.selfStop.runningAfterStop);
+
+    EXPECT_EQ(0, aeron_agent_stop(&runner)) << aeron_errmsg();
+    EXPECT_EQ(AERON_AGENT_STATE_STOPPED, runner.state);
+    EXPECT_EQ(0, aeron_agent_close(&runner));
+}
+
+class AgentStopFromOwnThreadInStateTest : public testing::TestWithParam<uint8_t>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    AnyRunnerState,
+    AgentStopFromOwnThreadInStateTest,
+    testing::Values(
+        AERON_AGENT_STATE_INITED,
+        AERON_AGENT_STATE_STARTED,
+        AERON_AGENT_STATE_STOPPING,
+        AERON_AGENT_STATE_STOPPED));
+
+TEST_P(AgentStopFromOwnThreadInStateTest, shouldRejectStopFromItsOwnThreadWhateverTheRunnerState)
+{
+    struct in_state_t
+    {
+        aeron_agent_runner_t *runner;
+        std::atomic<bool> stateSet{ false };
+        self_stop_result_t selfStop;
+    };
+
+    aeron_agent_runner_t runner = {};
+    in_state_t inState;
+    inState.runner = &runner;
+
+    aeron_agent_do_work_func_t do_work = [](void *state)
+    {
+        auto s = static_cast<in_state_t *>(state);
+        if (s->stateSet.load() && !s->selfStop.attempted.load())
+        {
+            s->selfStop.attemptStop(s->runner);
+        }
+        return 0;
+    };
+
+    ASSERT_EQ(0, aeron_agent_init(
+        &runner, "state-stopper", &inState, nullptr, nullptr, do_work, nullptr, aeron_idle_strategy_noop_idle, nullptr));
+    ASSERT_EQ(0, aeron_agent_start(&runner));
+
+    // The atomic flag publishes this write to the agent thread before it attempts the stop.
+    runner.state = GetParam();
+    inState.stateSet.store(true);
+    inState.selfStop.awaitAttemptOrAbort("stop from the agent thread");
+
+    EXPECT_EQ(-1, inState.selfStop.result);
+    EXPECT_EQ(EDEADLK, inState.selfStop.errcode);
+    EXPECT_TRUE(inState.selfStop.runningAfterStop);
+
+    runner.state = AERON_AGENT_STATE_STARTED;
+    EXPECT_EQ(0, aeron_agent_stop(&runner)) << aeron_errmsg();
+    EXPECT_EQ(AERON_AGENT_STATE_STOPPED, runner.state);
+    EXPECT_EQ(0, aeron_agent_close(&runner));
+}
+
+TEST_F(AgentTest, shouldReportRunsOnCurrentThreadOnlyForTheRunnerOnItsOwnThread)
+{
+    struct identity_state_t
+    {
+        aeron_agent_runner_t *runner;
+        aeron_agent_runner_t *otherRunner;
+        std::atomic<bool> checked{ false };
+        bool ownRunner = false;
+        bool otherRunnerOnThisThread = true;
+    };
+
+    aeron_agent_runner_t runner = {};
+    aeron_agent_runner_t otherRunner = {};
+    identity_state_t identity;
+    identity.runner = &runner;
+    identity.otherRunner = &otherRunner;
+
+    aeron_agent_do_work_func_t do_work = [](void *state)
+    {
+        auto s = static_cast<identity_state_t *>(state);
+        if (!s->checked.load())
+        {
+            s->ownRunner = aeron_agent_runs_on_current_thread(s->runner);
+            s->otherRunnerOnThisThread = aeron_agent_runs_on_current_thread(s->otherRunner);
+            s->checked.store(true);
+        }
+        return 0;
+    };
+
+    ASSERT_EQ(0, aeron_agent_init(
+        &runner, "identity", &identity, nullptr, nullptr, do_work, nullptr, aeron_idle_strategy_noop_idle, nullptr));
+    ASSERT_EQ(0, aeron_agent_start(&runner));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!identity.checked.load())
+    {
+        if (std::chrono::steady_clock::now() > deadline)
+        {
+            std::fprintf(stderr, "agent did not run do_work within 5s\n");
+            std::abort();
+        }
+        std::this_thread::yield();
+    }
+
+    EXPECT_TRUE(identity.ownRunner);
+    EXPECT_FALSE(identity.otherRunnerOnThisThread);
+    EXPECT_FALSE(aeron_agent_runs_on_current_thread(&runner));
+    EXPECT_FALSE(aeron_agent_runs_on_current_thread(nullptr));
+
+    EXPECT_EQ(0, aeron_agent_stop(&runner));
     EXPECT_EQ(0, aeron_agent_close(&runner));
 }
