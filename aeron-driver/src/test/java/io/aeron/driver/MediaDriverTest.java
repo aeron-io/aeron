@@ -116,6 +116,7 @@ class MediaDriverTest
 
         try
         {
+            context.concludeFilePermissions();
             context.conclude();
 
             verifyStallTracker(
@@ -179,6 +180,7 @@ class MediaDriverTest
 
         try
         {
+            context.concludeFilePermissions();
             context.conclude();
 
             assertSame(conductorDutyCycleTracker, context.conductorDutyCycleTracker());

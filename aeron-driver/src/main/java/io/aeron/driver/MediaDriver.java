@@ -31,6 +31,7 @@ import io.aeron.driver.media.ReceiveChannelEndpoint;
 import io.aeron.driver.media.ReceiveChannelEndpointThreadLocals;
 import io.aeron.driver.media.SendChannelEndpoint;
 import io.aeron.driver.media.WildcardPortManager;
+import io.aeron.driver.permissions.FilePermissions;
 import io.aeron.driver.reports.LossReport;
 import io.aeron.driver.status.DutyCycleStallTracker;
 import io.aeron.driver.status.SystemCounters;
@@ -88,6 +89,7 @@ import java.net.StandardSocketOptions;
 import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.DatagramChannel;
+import java.nio.file.attribute.FileAttribute;
 import java.util.Arrays;
 import java.util.Properties;
 import java.util.concurrent.ThreadFactory;
@@ -507,6 +509,8 @@ public final class MediaDriver implements AutoCloseable
 
     private static void ensureDirectoryIsRecreated(final Context ctx)
     {
+        ctx.concludeFilePermissions();
+
         if (ctx.aeronDirectory().isDirectory())
         {
             if (ctx.warnIfDirectoryExists())
@@ -539,7 +543,7 @@ public final class MediaDriver implements AutoCloseable
             ctx.deleteDirectory();
         }
 
-        IoUtil.ensureDirectoryExists(ctx.aeronDirectory(), "aeron");
+        IoUtil.ensureDirectoryExists(ctx.aeronDirectory(), "aeron", ctx.directoryFileAttributes);
     }
 
     /**
@@ -726,6 +730,10 @@ public final class MediaDriver implements AutoCloseable
         private PortManager senderPortManager;
         private PortManager receiverPortManager;
         private int streamSessionLimit;
+        private int directoryPermissionMode;
+        private int filePermissionMode;
+        private FileAttribute<?>[] directoryFileAttributes;
+        private FileAttribute<?>[] fileAttributes;
         private long resolverNeighbourTimeoutNs;
         private long resolverSelfResolutionIntervalNs;
         private long resolverNeighborResolutionIntervalNs;
@@ -835,6 +843,8 @@ public final class MediaDriver implements AutoCloseable
             osDefaultSocketSndbufLength = Aeron.NULL_VALUE;
             osMaxSocketSndbufLength = Aeron.NULL_VALUE;
             streamSessionLimit = Configuration.streamSessionLimit(properties);
+            directoryPermissionMode = Configuration.directoryPermissionMode(properties);
+            filePermissionMode = Configuration.filePermissionMode(properties);
             resolverNeighbourTimeoutNs = Configuration.resolverNeighborTimeoutNs(properties);
             resolverSelfResolutionIntervalNs = Configuration.resolverSelfResolutionIntervalNs(properties);
             resolverNeighborResolutionIntervalNs = Configuration.resolverNeighborResolutionIntervalNs(properties);
@@ -900,6 +910,14 @@ public final class MediaDriver implements AutoCloseable
 
                 super.close();
             }
+        }
+
+        void concludeFilePermissions()
+        {
+            FilePermissions.validatePermissionModes(directoryPermissionMode, filePermissionMode);
+
+            directoryFileAttributes = FilePermissions.translate(directoryPermissionMode);
+            fileAttributes = FilePermissions.translate(filePermissionMode);
         }
 
         /**
@@ -983,7 +1001,7 @@ public final class MediaDriver implements AutoCloseable
                     errorBufferLength,
                     filePageSize);
                 validateValueRange(cncFileLength, 0, Integer.MAX_VALUE, "CnC file length");
-                cncByteBuffer = mapNewFile(cncFile(), cncFileLength);
+                cncByteBuffer = mapNewFile(cncFile(), cncFileLength, true, fileAttributes);
 
                 cncMetaDataBuffer = CncFileDescriptor.createMetaDataBuffer(cncByteBuffer);
                 CncFileDescriptor.fillMetaData(
@@ -4213,6 +4231,28 @@ public final class MediaDriver implements AutoCloseable
             return this.streamSessionLimit;
         }
 
+        public Context directoryPermissionMode(final int directoryPermissionMode)
+        {
+            this.directoryPermissionMode = directoryPermissionMode;
+            return this;
+        }
+
+        public int directoryPermissionMode()
+        {
+            return this.directoryPermissionMode;
+        }
+
+        public Context filePermissionMode(final int filePermissionMode)
+        {
+            this.filePermissionMode = filePermissionMode;
+            return this;
+        }
+
+        public int filePermissionMode()
+        {
+            return this.filePermissionMode;
+        }
+
         /**
          * Clock used record channel send timestamps.
          *
@@ -4898,7 +4938,9 @@ public final class MediaDriver implements AutoCloseable
                     performStorageChecks,
                     lowStorageWarningThreshold,
                     errorHandler,
-                    systemCounters.get(BYTES_CURRENTLY_MAPPED));
+                    systemCounters.get(BYTES_CURRENTLY_MAPPED),
+                    directoryFileAttributes,
+                    fileAttributes);
             }
 
             if (null == lossReport)
@@ -4911,7 +4953,8 @@ public final class MediaDriver implements AutoCloseable
                     "lossReportBufferLength");
                 lossReportBuffer = mapLossReport(
                     aeronDirectoryName(),
-                    (int)pageAlignedLossReportBufferLength);
+                    (int)pageAlignedLossReportBufferLength,
+                    fileAttributes);
                 lossReport = new LossReport(new UnsafeBuffer(lossReportBuffer));
             }
 

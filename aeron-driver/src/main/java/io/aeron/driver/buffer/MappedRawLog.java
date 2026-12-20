@@ -30,6 +30,7 @@ import java.nio.ByteOrder;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
 import java.util.EnumSet;
 
 import static io.aeron.logbuffer.LogBufferDescriptor.*;
@@ -62,7 +63,8 @@ class MappedRawLog implements RawLog
         final int termLength,
         final int filePageSize,
         final ErrorHandler errorHandler,
-        final AtomicCounter mappedBytesCounter)
+        final AtomicCounter mappedBytesCounter,
+        final FileAttribute<?>[] fileAttributes)
     {
         this.termLength = termLength;
         this.errorHandler = errorHandler;
@@ -73,7 +75,7 @@ class MappedRawLog implements RawLog
         final EnumSet<StandardOpenOption> options = useSparseFiles ? SPARSE_FILE_OPTIONS : FILE_OPTIONS;
         try
         {
-            try (FileChannel logChannel = FileChannel.open(logFile.toPath(), options))
+            try (FileChannel logChannel = FileChannel.open(logFile.toPath(), options, fileAttributes))
             {
                 logChannel.truncate(logLength); // set file size like the C driver does
                 if (logLength <= Integer.MAX_VALUE)

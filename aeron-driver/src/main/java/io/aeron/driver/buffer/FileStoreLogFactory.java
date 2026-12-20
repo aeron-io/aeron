@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
+import java.nio.file.attribute.FileAttribute;
 
 import static io.aeron.logbuffer.LogBufferDescriptor.computeLogLength;
 
@@ -46,6 +47,7 @@ public class FileStoreLogFactory implements LogFactory
     private final File imagesDir;
     private final FileStore fileStore;
     private final AtomicCounter mappedBytesCounter;
+    private final FileAttribute<?>[] fileAttributes;
 
     /**
      * Construct a {@link LogFactory} over a file store.
@@ -63,21 +65,24 @@ public class FileStoreLogFactory implements LogFactory
         final boolean checkStorage,
         final long lowStorageWarningThreshold,
         final ErrorHandler errorHandler,
-        final AtomicCounter mappedBytesCounter)
+        final AtomicCounter mappedBytesCounter,
+        final FileAttribute<?>[] directoryAttributes,
+        final FileAttribute<?>[] fileAttributes)
     {
         this.filePageSize = filePageSize;
         this.lowStorageWarningThreshold = lowStorageWarningThreshold;
         this.checkStorage = checkStorage;
         this.errorHandler = errorHandler;
         this.mappedBytesCounter = mappedBytesCounter;
+        this.fileAttributes = fileAttributes;
 
         final File dataDir = new File(dataDirectoryName);
 
         publicationsDir = new File(dataDir, PUBLICATIONS);
         imagesDir = new File(dataDir, IMAGES);
 
-        IoUtil.ensureDirectoryExists(publicationsDir, PUBLICATIONS);
-        IoUtil.ensureDirectoryExists(imagesDir, IMAGES);
+        IoUtil.ensureDirectoryExists(publicationsDir, PUBLICATIONS, directoryAttributes);
+        IoUtil.ensureDirectoryExists(imagesDir, IMAGES, directoryAttributes);
 
         try
         {
@@ -136,8 +141,8 @@ public class FileStoreLogFactory implements LogFactory
 
         final File location = streamLocation(rootDir, correlationId);
 
-        return new MappedRawLog(
-            location, useSparseFiles, logLength, termLength, filePageSize, errorHandler, mappedBytesCounter);
+        return new MappedRawLog(location, useSparseFiles, logLength, termLength,
+            filePageSize, errorHandler, mappedBytesCounter, fileAttributes);
     }
 
     private void checkStorage(final long logLength)

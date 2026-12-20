@@ -16,6 +16,7 @@
 package io.aeron.driver.buffer;
 
 import io.aeron.driver.Configuration;
+import io.aeron.driver.permissions.FilePermissions;
 import io.aeron.exceptions.AeronException;
 import io.aeron.exceptions.StorageSpaceException;
 import io.aeron.logbuffer.LogBufferDescriptor;
@@ -37,6 +38,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
+import java.nio.file.attribute.FileAttribute;
 import java.util.List;
 
 import static io.aeron.logbuffer.LogBufferDescriptor.PARTITION_COUNT;
@@ -53,6 +55,8 @@ class FileStoreLogFactoryTest
     private static final int PAGE_SIZE = 4 * 1024;
     private static final boolean PRE_ZERO_LOG = true;
     private static final boolean PERFORM_STORAGE_CHECKS = true;
+    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES = FilePermissions.translate(0777);
+    private static final FileAttribute<?>[] FILE_ATTRIBUTES = FilePermissions.translate(0666);
     private final AtomicCounter mockBytesMappedCounter = mock(AtomicCounter.class);
     private FileStoreLogFactory fileStoreLogFactory;
     private RawLog rawLog;
@@ -68,7 +72,9 @@ class FileStoreLogFactoryTest
             PERFORM_STORAGE_CHECKS,
             LOW_STORAGE_THRESHOLD,
             mock(ErrorHandler.class),
-            mockBytesMappedCounter);
+            mockBytesMappedCounter,
+            DIRECTORY_ATTRIBUTES,
+            FILE_ATTRIBUTES);
     }
 
     @AfterEach
@@ -146,7 +152,9 @@ class FileStoreLogFactoryTest
                 PAGE_SIZE, true,
                 LOW_STORAGE_THRESHOLD,
                 errorHandler,
-                mockBytesMappedCounter))
+                mockBytesMappedCounter,
+                DIRECTORY_ATTRIBUTES,
+                FILE_ATTRIBUTES))
             {
                 final int imageTermBufferLength = 64 * 1024;
                 assertThrowsStorageSpaceException(
@@ -189,7 +197,9 @@ class FileStoreLogFactoryTest
                 true,
                 lowStorageWarningThreshold,
                 errorHandler,
-                mockBytesMappedCounter))
+                mockBytesMappedCounter,
+                DIRECTORY_ATTRIBUTES,
+                FILE_ATTRIBUTES))
             {
                 try (RawLog rawLog = logFactory.newPublication(11, termLength, true))
                 {
