@@ -18,11 +18,13 @@ package io.aeron.driver;
 import io.aeron.Aeron;
 import io.aeron.CommonContext;
 import io.aeron.Image;
+import io.aeron.PropertiesUtil;
 import io.aeron.Publication;
 import io.aeron.config.Config;
 import io.aeron.config.DefaultType;
 import io.aeron.driver.media.ReceiveChannelEndpoint;
 import io.aeron.driver.media.SendChannelEndpoint;
+import io.aeron.driver.permissions.FilePermissions;
 import io.aeron.exceptions.ConfigurationException;
 import io.aeron.logbuffer.BufferClaim;
 import io.aeron.logbuffer.FrameDescriptor;
@@ -1302,6 +1304,18 @@ public final class Configuration
         expectedCDefaultFieldName = "AERON_CPU_AFFINITY_DEFAULT")
     public static final String NATIVE_RESOURCE_AGENT_CPU_AFFINITY_PROP_NAME =
         "aeron.driver.native.resource.agent.cpu.affinity";
+
+    @Config
+    public static final String DIRECTORY_PERMISSION_MODE_PROP_NAME = "aeron.driver.directory.permission.mode";
+
+    @Config
+    public static int DIRECTORY_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_PERMISSIONS;
+
+    @Config
+    public static final String FILE_PERMISSION_MODE_PROP_NAME = "aeron.driver.file.permission.mode";
+
+    @Config
+    public static int FILE_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_READWRITE;
 
     /**
      * CPU the conductor thread is pinned to.
@@ -3688,6 +3702,27 @@ public final class Configuration
             throw new AsciiNumberFormatException(
                 "Property " + STREAM_SESSION_LIMIT_PROP_NAME + "=" + streamSessionLimitString + " is not a number");
         }
+    }
+
+    public static int directoryPermissionMode()
+    {
+        return directoryPermissionMode(System.getProperties());
+    }
+
+    public static int directoryPermissionMode(final Properties properties)
+    {
+        return PropertiesUtil.getInteger(
+            properties, DIRECTORY_PERMISSION_MODE_PROP_NAME, DIRECTORY_PERMISSION_MODE_DEFAULT);
+    }
+
+    public static int filePermissionMode()
+    {
+        return filePermissionMode(System.getProperties());
+    }
+
+    public static int filePermissionMode(final Properties properties)
+    {
+        return PropertiesUtil.getInteger(properties, FILE_PERMISSION_MODE_PROP_NAME, FILE_PERMISSION_MODE_DEFAULT);
     }
 
     /**

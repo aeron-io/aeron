@@ -17,6 +17,7 @@ package io.aeron;
 
 import io.aeron.driver.buffer.FileStoreLogFactory;
 import io.aeron.driver.buffer.RawLog;
+import io.aeron.driver.permissions.FilePermissions;
 import io.aeron.logbuffer.ControlledFragmentHandler;
 import org.agrona.concurrent.status.AtomicCounter;
 import org.agrona.concurrent.status.AtomicLongPosition;
@@ -26,6 +27,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
+import java.nio.file.attribute.FileAttribute;
 
 import static io.aeron.logbuffer.LogBufferDescriptor.initialTermId;
 import static io.aeron.logbuffer.LogBufferDescriptor.isConnected;
@@ -36,6 +38,9 @@ import static org.mockito.Mockito.mock;
 
 class ImageRangeTest
 {
+    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES = FilePermissions.translate(0777);
+    private static final FileAttribute<?>[] FILE_ATTRIBUTES = FilePermissions.translate(0666);
+
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     void shouldHandleAllPossibleOffsets(final boolean useSparseFiles, final @TempDir File baseDir)
@@ -53,7 +58,9 @@ class ImageRangeTest
                 false,
                 0,
                 new RethrowingErrorHandler(),
-                bytesMappedCounter);
+                bytesMappedCounter,
+                DIRECTORY_ATTRIBUTES,
+                FILE_ATTRIBUTES);
             RawLog rawLog = fileStoreLogFactory.newImage(0, termBufferLength, useSparseFiles))
         {
             initialTermId(rawLog.metaData(), 0);

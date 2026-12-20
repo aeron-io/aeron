@@ -173,6 +173,7 @@ class MediaDriverContextPropertiesTest
         final Context context = new Context(properties);
         try
         {
+            context.concludeFilePermissions();
             context.conclude();
 
             assertEquals(ThreadingMode.SHARED, context.threadingMode());

@@ -18,6 +18,7 @@ package io.aeron.driver.reports;
 import java.io.File;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.attribute.FileAttribute;
 
 import static org.agrona.IoUtil.mapExistingFile;
 import static org.agrona.IoUtil.mapNewFile;
@@ -54,9 +55,12 @@ public final class LossReportUtil
      * @param reportFileLength   for the file.
      * @return the newly mapped buffer for the file.
      */
-    public static MappedByteBuffer mapLossReport(final String aeronDirectoryName, final int reportFileLength)
+    public static MappedByteBuffer mapLossReport(
+        final String aeronDirectoryName,
+        final int reportFileLength,
+        final FileAttribute<?>[] fileAttributes)
     {
-        return mapNewFile(file(aeronDirectoryName), reportFileLength, false);
+        return mapNewFile(file(aeronDirectoryName), reportFileLength, false, fileAttributes);
     }
 
     /**
