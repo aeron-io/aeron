@@ -33,7 +33,6 @@ import org.agrona.concurrent.SleepingIdleStrategy;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.agrona.concurrent.status.AtomicCounter;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,12 +85,6 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 class MediaDriverContextTest
 {
     private final Context context = new Context();
-
-    @BeforeEach
-    void beforeEach()
-    {
-        context.concludeFilePermissions();
-    }
 
     @AfterEach
     void afterEach()
