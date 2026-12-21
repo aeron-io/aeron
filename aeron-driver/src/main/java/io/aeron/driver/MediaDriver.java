@@ -509,7 +509,7 @@ public final class MediaDriver implements AutoCloseable
 
     private static void ensureDirectoryIsRecreated(final Context ctx)
     {
-        ctx.concludeFilePermissions();
+        FilePermissions.validatePermissionModes(ctx.directoryPermissionMode, ctx.filePermissionMode);
 
         if (ctx.aeronDirectory().isDirectory())
         {
@@ -543,7 +543,8 @@ public final class MediaDriver implements AutoCloseable
             ctx.deleteDirectory();
         }
 
-        IoUtil.ensureDirectoryExists(ctx.aeronDirectory(), "aeron", ctx.directoryFileAttributes);
+        final FileAttribute<?>[] attributes = FilePermissions.translateToFileAttributes(ctx.directoryPermissionMode);
+        IoUtil.ensureDirectoryExists(ctx.aeronDirectory(), "aeron", attributes);
     }
 
     /**
@@ -732,8 +733,6 @@ public final class MediaDriver implements AutoCloseable
         private int streamSessionLimit;
         private int directoryPermissionMode;
         private int filePermissionMode;
-        private FileAttribute<?>[] directoryFileAttributes;
-        private FileAttribute<?>[] fileAttributes;
         private long resolverNeighbourTimeoutNs;
         private long resolverSelfResolutionIntervalNs;
         private long resolverNeighborResolutionIntervalNs;
@@ -912,14 +911,6 @@ public final class MediaDriver implements AutoCloseable
             }
         }
 
-        void concludeFilePermissions()
-        {
-            FilePermissions.validatePermissionModes(directoryPermissionMode, filePermissionMode);
-
-            directoryFileAttributes = FilePermissions.translateToFileAttributes(directoryPermissionMode);
-            fileAttributes = FilePermissions.translateToFileAttributes(filePermissionMode);
-        }
-
         /**
          * {@inheritDoc}
          */
@@ -1001,7 +992,8 @@ public final class MediaDriver implements AutoCloseable
                     errorBufferLength,
                     filePageSize);
                 validateValueRange(cncFileLength, 0, Integer.MAX_VALUE, "CnC file length");
-                cncByteBuffer = mapNewFile(cncFile(), cncFileLength, true, fileAttributes);
+                final FileAttribute<?>[] cncAttributes = FilePermissions.translateToFileAttributes(filePermissionMode);
+                cncByteBuffer = mapNewFile(cncFile(), cncFileLength, true, cncAttributes);
 
                 cncMetaDataBuffer = CncFileDescriptor.createMetaDataBuffer(cncByteBuffer);
                 CncFileDescriptor.fillMetaData(
@@ -4969,8 +4961,8 @@ public final class MediaDriver implements AutoCloseable
                     lowStorageWarningThreshold,
                     errorHandler,
                     systemCounters.get(BYTES_CURRENTLY_MAPPED),
-                    directoryFileAttributes,
-                    fileAttributes);
+                    FilePermissions.translateToFileAttributes(directoryPermissionMode),
+                    FilePermissions.translateToFileAttributes(filePermissionMode));
             }
 
             if (null == lossReport)
@@ -4984,7 +4976,7 @@ public final class MediaDriver implements AutoCloseable
                 lossReportBuffer = mapLossReport(
                     aeronDirectoryName(),
                     (int)pageAlignedLossReportBufferLength,
-                    fileAttributes);
+                    FilePermissions.translateToFileAttributes(filePermissionMode));
                 lossReport = new LossReport(new UnsafeBuffer(lossReportBuffer));
             }
 
