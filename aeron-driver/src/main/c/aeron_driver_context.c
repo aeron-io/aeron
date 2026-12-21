@@ -3786,38 +3786,20 @@ int aeron_driver_context_validate_permission_modes(aeron_driver_context_t *conte
         return -1;
     }
 
-    if (file_permission_mode & S_IRGRP)
+    if (0 != (file_permission_mode & (S_IRGRP | S_IWGRP)))
     {
         if (!(directory_permission_mode & S_IXGRP))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group executable if file_permission_mode is group readable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group executable if file_permission_mode is group readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
             return -1;
         }
     }
 
-    if (file_permission_mode & S_IWGRP)
-    {
-        if ((directory_permission_mode & (S_IWGRP | S_IXGRP)) != (S_IWGRP | S_IXGRP))
-        {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group writeable/executable if file_permission_mode is group writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
-            return -1;
-        }
-    }
-
-    if (file_permission_mode & S_IROTH)
+    if (0 != (file_permission_mode & (S_IROTH | S_IWOTH)))
     {
         if (!(directory_permission_mode & S_IXOTH))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other executable if file_permission_mode is other readable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
-            return -1;
-        }
-    }
-
-    if (file_permission_mode & S_IWOTH)
-    {
-        if ((directory_permission_mode & (S_IWOTH | S_IXOTH)) != (S_IWOTH | S_IXOTH))
-        {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other writeable/executable if file_permission_mode is other writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other executable if file_permission_mode is other readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
             return -1;
         }
     }
