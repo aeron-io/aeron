@@ -53,14 +53,15 @@ public final class LossReportUtil
      *
      * @param aeronDirectoryName in which to create the file.
      * @param reportFileLength   for the file.
+     * @param attributes – to create file with.
      * @return the newly mapped buffer for the file.
      */
     public static MappedByteBuffer mapLossReport(
         final String aeronDirectoryName,
         final int reportFileLength,
-        final FileAttribute<?>[] fileAttributes)
+        final FileAttribute<?>[] attributes)
     {
-        return mapNewFile(file(aeronDirectoryName), reportFileLength, false, fileAttributes);
+        return mapNewFile(file(aeronDirectoryName), reportFileLength, false, attributes);
     }
 
     /**

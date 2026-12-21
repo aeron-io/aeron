@@ -58,6 +58,8 @@ public class FileStoreLogFactory implements LogFactory
      * @param lowStorageWarningThreshold when warnings about remaining space will begin.
      * @param errorHandler               to call when an error is encountered.
      * @param mappedBytesCounter         used to keep track of how many bytes are mapped by the driver.
+     * @param directoryAttributes        used when creating publications and images directories.
+     * @param fileAttributes             used when creating log buffers.
      */
     public FileStoreLogFactory(
         final String dataDirectoryName,
