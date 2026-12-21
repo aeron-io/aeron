@@ -1305,16 +1305,32 @@ public final class Configuration
     public static final String NATIVE_RESOURCE_AGENT_CPU_AFFINITY_PROP_NAME =
         "aeron.driver.native.resource.agent.cpu.affinity";
 
+    /**
+     * Property name for the permissions used when the media driver creates directories.
+     */
     @Config
     public static final String DIRECTORY_PERMISSION_MODE_PROP_NAME = "aeron.driver.directory.permission.mode";
 
-    @Config
+    /**
+     * Default permission value used when the media driver creates directories.
+     */
+    @Config(
+        defaultInt = FilePermissions.ALL_PERMISSIONS,
+        expectedCDefaultFieldName = "AERON_DRIVER_DIRECTORY_PERMISSION_MODE")
     public static final int DIRECTORY_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_PERMISSIONS;
 
+    /**
+     * Property name for the permissions used when the media driver creates files.
+     */
     @Config
     public static final String FILE_PERMISSION_MODE_PROP_NAME = "aeron.driver.file.permission.mode";
 
-    @Config
+    /**
+     * Default permission value used when the media driver creates files.
+     */
+    @Config(
+        defaultInt = FilePermissions.ALL_READWRITE,
+        expectedCDefaultFieldName = "AERON_DRIVER_FILE_PERMISSION_MODE")
     public static final int FILE_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_READWRITE;
 
     /**
@@ -3704,22 +3720,44 @@ public final class Configuration
         }
     }
 
+    /**
+     * Get the configured permissions used when the media driver creates directories.
+     *
+     * @return configured directory permission mode
+     */
     public static int directoryPermissionMode()
     {
         return directoryPermissionMode(System.getProperties());
     }
 
+    /**
+     * Get the configured permissions used when the media driver creates directories.
+     *
+     * @param properties to read the configuration from.
+     * @return configured directory permission mode
+     */
     public static int directoryPermissionMode(final Properties properties)
     {
         return PropertiesUtil.getInteger(
             properties, DIRECTORY_PERMISSION_MODE_PROP_NAME, DIRECTORY_PERMISSION_MODE_DEFAULT);
     }
 
+    /**
+     * Get the configured permissions used when the media driver creates files.
+     *
+     * @return configured file permission mode
+     */
     public static int filePermissionMode()
     {
         return filePermissionMode(System.getProperties());
     }
 
+    /**
+     * Get the configured permissions used when the media driver creates files.
+     *
+     * @param properties to read the configuration from.
+     * @return configured file permission mode
+     */
     public static int filePermissionMode(final Properties properties)
     {
         return PropertiesUtil.getInteger(properties, FILE_PERMISSION_MODE_PROP_NAME, FILE_PERMISSION_MODE_DEFAULT);

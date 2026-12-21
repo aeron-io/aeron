@@ -55,8 +55,8 @@ class FileStoreLogFactoryTest
     private static final int PAGE_SIZE = 4 * 1024;
     private static final boolean PRE_ZERO_LOG = true;
     private static final boolean PERFORM_STORAGE_CHECKS = true;
-    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES = FilePermissions.translate(0777);
-    private static final FileAttribute<?>[] FILE_ATTRIBUTES = FilePermissions.translate(0666);
+    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES = FilePermissions.translateToFileAttributes(0777);
+    private static final FileAttribute<?>[] FILE_ATTRIBUTES = FilePermissions.translateToFileAttributes(0666);
     private final AtomicCounter mockBytesMappedCounter = mock(AtomicCounter.class);
     private FileStoreLogFactory fileStoreLogFactory;
     private RawLog rawLog;

@@ -15,6 +15,7 @@
  */
 package io.aeron.driver.permissions;
 
+import io.aeron.exceptions.ConfigurationException;
 import org.agrona.SystemUtil;
 
 import java.nio.file.attribute.FileAttribute;
@@ -23,7 +24,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.Set;
 
-public class FilePermissions
+/**
+ * Helper class to validate and translate integer based file permission modes to {@link PosixFilePermission}.
+ */
+public final class FilePermissions
 {
     private static final int S_IRUSR = 0400;
     private static final int S_IWUSR = 0200;
@@ -35,37 +39,64 @@ public class FilePermissions
     private static final int S_IWOTH = ((0200 >> 3) >> 3);
     private static final int S_IXOTH = ((0100 >> 3) >> 3);
 
+    /**
+     * Read, write, and execute for user, group, and others.
+     */
     public static final int ALL_PERMISSIONS =
-        S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH |  S_IXOTH;
+        S_IRUSR | S_IWUSR | S_IXUSR | S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH | S_IXOTH;
+
+    /**
+     * Read and write for user, group, and others.
+     */
     public static final int ALL_READWRITE = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
 
+    /**
+     * Validate that a pair of directory and file permission modes is sensible for the {@link io.aeron.driver.MediaDriver}.
+     * <p>
+     * The following is checked:
+     * <ul>
+     *     <li>filePermissionMode must be in the range 0 to {@link #ALL_READWRITE}.</li>
+     *     <li>directoryPermissionMode must be in the range 0 to {@link #ALL_PERMISSIONS}.</li>
+     *     <li>filePermissionMode must not be executable.</li>
+     *     <li>filePermissionMode must at least be readable and writeable for user.</li>
+     *     <li>directoryPermissionMode must at least be readable, writeable, and executable for user.</li>
+     *     <li>if filePermissionMode is group or other readable, directoryPermissionMode must be group or other
+     *     executable, respectively.</li>
+     *     <li>if filePermissionMode is group or other writeable, directoryPermissionMode must be group or other
+     *     writeable and executable, respectively.</li>
+     * </ul>
+     *
+     * @param directoryPermissionMode permissions used when the media driver creates directories.
+     * @param filePermissionMode      permissions used when the media driver creates files.
+     * @throws ConfigurationException if violate any of the above rules.
+     */
     public static void validatePermissionModes(final int directoryPermissionMode, final int filePermissionMode)
     {
         if (filePermissionMode < 0 || filePermissionMode > ALL_READWRITE)
         {
             final String message = String.format(
                 "filePermissionMode should be between 0 and %o: %o", ALL_READWRITE, filePermissionMode);
-            throw new IllegalArgumentException(message);
+            throw new ConfigurationException(message);
         }
 
         if (directoryPermissionMode < 0 || directoryPermissionMode > ALL_PERMISSIONS)
         {
             final String message = String.format(
                 "directoryPermissionMode should be between 0 and %o: %o", ALL_PERMISSIONS, directoryPermissionMode);
-            throw new IllegalArgumentException(message);
+            throw new ConfigurationException(message);
         }
 
         if (0 != (filePermissionMode & (S_IXUSR | S_IXGRP | S_IXOTH)))
         {
             final String message = String.format("filePermissionMode should not be executable: %o", filePermissionMode);
-            throw new IllegalArgumentException(message);
+            throw new ConfigurationException(message);
         }
 
         if ((filePermissionMode & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
         {
             final String message = String.format(
                 "filePermissionMode needs to be at least user readable/writeable: %o", filePermissionMode);
-            throw new IllegalArgumentException(message);
+            throw new ConfigurationException(message);
         }
 
         if ((directoryPermissionMode & (S_IRUSR | S_IWUSR | S_IXUSR)) != (S_IRUSR | S_IWUSR | S_IXUSR))
@@ -73,7 +104,7 @@ public class FilePermissions
             final String message = String.format(
                 "directoryPermissionMode needs to be at least user readable/writeable/executable: %o",
                 directoryPermissionMode);
-            throw new IllegalArgumentException(message);
+            throw new ConfigurationException(message);
         }
 
         if ((filePermissionMode & S_IRGRP) == S_IRGRP)
@@ -83,7 +114,7 @@ public class FilePermissions
                 final String message = String.format(
                     "directoryPermissionMode needs to be group executable if filePermissionMode is group readable: " +
                     "directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new IllegalArgumentException(message);
+                throw new ConfigurationException(message);
             }
         }
 
@@ -94,7 +125,7 @@ public class FilePermissions
                 final String message = String.format(
                     "directoryPermissionMode needs to be group writeable/executable if filePermissionMode is group " +
                     "writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new IllegalArgumentException(message);
+                throw new ConfigurationException(message);
             }
         }
 
@@ -105,7 +136,7 @@ public class FilePermissions
                 final String message = String.format(
                     "directoryPermissionMode needs to be other executable if filePermissionMode is other readable: " +
                     "directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new IllegalArgumentException(message);
+                throw new ConfigurationException(message);
             }
         }
 
@@ -116,11 +147,17 @@ public class FilePermissions
                 final String message = String.format(
                     "directoryPermissionMode needs to be other writeable/executable if filePermissionMode is other " +
                     "writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new IllegalArgumentException(message);
+                throw new ConfigurationException(message);
             }
         }
     }
 
+    /**
+     * Translate a permission mode to set of {@link PosixFilePermission}s.
+     *
+     * @param permissionMode used by the media driver.
+     * @return a set of {@link PosixFilePermission}s.
+     */
     public static Set<PosixFilePermission> translateToPermissions(final int permissionMode)
     {
         final Set<PosixFilePermission> posixFilePermissionsSet = EnumSet.noneOf(PosixFilePermission.class);
@@ -167,7 +204,14 @@ public class FilePermissions
         return posixFilePermissionsSet;
     }
 
-    public static FileAttribute<?>[] translate(final int permissionMode)
+    /**
+     * Translate a permission mode to an array of {@link FileAttribute}s.
+     * Only Linux and Mac are currently supported. Windows will return an empty array.
+     *
+     * @param permissionMode used by the media driver.
+     * @return an array of {@link FileAttribute}s.
+     */
+    public static FileAttribute<?>[] translateToFileAttributes(final int permissionMode)
     {
         if (SystemUtil.isLinux() || SystemUtil.isMac())
         {

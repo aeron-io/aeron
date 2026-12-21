@@ -908,8 +908,8 @@ public final class MediaDriver implements AutoCloseable
         {
             FilePermissions.validatePermissionModes(directoryPermissionMode, filePermissionMode);
 
-            directoryFileAttributes = FilePermissions.translate(directoryPermissionMode);
-            fileAttributes = FilePermissions.translate(filePermissionMode);
+            directoryFileAttributes = FilePermissions.translateToFileAttributes(directoryPermissionMode);
+            fileAttributes = FilePermissions.translateToFileAttributes(filePermissionMode);
         }
 
         /**
@@ -4223,23 +4223,53 @@ public final class MediaDriver implements AutoCloseable
             return this.streamSessionLimit;
         }
 
+        /**
+         * Set the permissions used when the media driver creates directories.
+         *
+         * @param directoryPermissionMode value used
+         * @return this for a fluent API.
+         * @see Configuration#DIRECTORY_PERMISSION_MODE_PROP_NAME
+         * @see Configuration#DIRECTORY_PERMISSION_MODE_DEFAULT
+         * @see Configuration#directoryPermissionMode()
+         */
         public Context directoryPermissionMode(final int directoryPermissionMode)
         {
             this.directoryPermissionMode = directoryPermissionMode;
             return this;
         }
 
+        /**
+         * Get the permissions used when the media driver creates directories.
+         *
+         * @return the permissions used when the media driver creates directories
+         * @see Context#directoryPermissionMode(int)
+         */
         public int directoryPermissionMode()
         {
             return this.directoryPermissionMode;
         }
 
+        /**
+         * Set the permissions used when the media driver creates files.
+         *
+         * @param filePermissionMode value used
+         * @return this for a fluent API.
+         * @see Configuration#FILE_PERMISSION_MODE_PROP_NAME
+         * @see Configuration#FILE_PERMISSION_MODE_DEFAULT
+         * @see Configuration#filePermissionMode()
+         */
         public Context filePermissionMode(final int filePermissionMode)
         {
             this.filePermissionMode = filePermissionMode;
             return this;
         }
 
+        /**
+         * Get the permissions used when the media driver creates files.
+         *
+         * @return the permissions used when the media driver creates files
+         * @see Context#filePermissionMode(int)
+         */
         public int filePermissionMode()
         {
             return this.filePermissionMode;
