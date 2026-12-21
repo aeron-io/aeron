@@ -322,6 +322,11 @@ public final class CTestMediaDriver implements TestMediaDriver
         environment.put("AERON_DRIVER_RESOLVER_BOOTSTRAP_NEIGHBOR_RESOLUTION_INTERVAL",
             String.valueOf(context.resolverBootstrapNeighborResolutionIntervalNs()));
 
+        environment.put("AERON_DRIVER_DIRECTORY_PERMISSION_MODE",
+            "0" + Integer.toOctalString(context.directoryPermissionMode()));
+        environment.put("AERON_DRIVER_FILE_PERMISSION_MODE",
+            "0" + Integer.toOctalString(context.filePermissionMode()));
+
         setFlowControlStrategy(environment, context);
         setLogging(environment);
         setTransportSecurity(environment);
