@@ -1512,6 +1512,7 @@ int aeron_driver_context_close(aeron_driver_context_t *context)
     int result = 0;
     if (context->dirs_delete_on_shutdown)
     {
+        // codeql[cpp/path-injection]
         int delete_result = aeron_delete_directory(context->aeron_dir);
         if (0 != delete_result)
         {
