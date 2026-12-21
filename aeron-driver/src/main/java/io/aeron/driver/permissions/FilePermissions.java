@@ -60,10 +60,8 @@ public final class FilePermissions
      *     <li>filePermissionMode must not be executable.</li>
      *     <li>filePermissionMode must at least be readable and writeable for user.</li>
      *     <li>directoryPermissionMode must at least be readable, writeable, and executable for user.</li>
-     *     <li>if filePermissionMode is group or other readable, directoryPermissionMode must be group or other
-     *     executable, respectively.</li>
-     *     <li>if filePermissionMode is group or other writeable, directoryPermissionMode must be group or other
-     *     writeable and executable, respectively.</li>
+     *     <li>if filePermissionMode is group or other readable/writeable, directoryPermissionMode must be
+     *     group or other executable, respectively.</li>
      * </ul>
      *
      * @param directoryPermissionMode permissions used when the media driver creates directories.
@@ -107,46 +105,24 @@ public final class FilePermissions
             throw new ConfigurationException(message);
         }
 
-        if ((filePermissionMode & S_IRGRP) == S_IRGRP)
+        if (0 != (filePermissionMode & (S_IRGRP | S_IWGRP)))
         {
             if ((directoryPermissionMode & S_IXGRP) != S_IXGRP)
             {
                 final String message = String.format(
-                    "directoryPermissionMode needs to be group executable if filePermissionMode is group readable: " +
-                    "directory=%o file=%o", directoryPermissionMode, filePermissionMode);
+                    "directoryPermissionMode needs to be group executable if filePermissionMode is group " +
+                    "readable/writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
                 throw new ConfigurationException(message);
             }
         }
 
-        if ((filePermissionMode & S_IWGRP) == S_IWGRP)
-        {
-            if ((directoryPermissionMode & (S_IWGRP | S_IXGRP)) != (S_IWGRP | S_IXGRP))
-            {
-                final String message = String.format(
-                    "directoryPermissionMode needs to be group writeable/executable if filePermissionMode is group " +
-                    "writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new ConfigurationException(message);
-            }
-        }
-
-        if ((filePermissionMode & S_IROTH) == S_IROTH)
+        if (0 != (filePermissionMode & (S_IROTH | S_IWOTH)))
         {
             if ((directoryPermissionMode & S_IXOTH) != S_IXOTH)
             {
                 final String message = String.format(
-                    "directoryPermissionMode needs to be other executable if filePermissionMode is other readable: " +
-                    "directory=%o file=%o", directoryPermissionMode, filePermissionMode);
-                throw new ConfigurationException(message);
-            }
-        }
-
-        if ((filePermissionMode & S_IWOTH) == S_IWOTH)
-        {
-            if ((directoryPermissionMode & (S_IWOTH | S_IXOTH)) != (S_IWOTH | S_IXOTH))
-            {
-                final String message = String.format(
-                    "directoryPermissionMode needs to be other writeable/executable if filePermissionMode is other " +
-                    "writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
+                    "directoryPermissionMode needs to be other executable if filePermissionMode is other " +
+                    "readable/writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
                 throw new ConfigurationException(message);
             }
         }
