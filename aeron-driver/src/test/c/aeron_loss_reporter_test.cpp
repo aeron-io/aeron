@@ -360,3 +360,226 @@ TEST_F(LossReporterTest, shouldReadEntriesWhenChannelPaddingCrossesEntryAlignmen
     EXPECT_EQ(aeron_loss_reporter_read(m_ptr, CAPACITY, LossReporterTest::on_loss_entry, this), 3u);
     EXPECT_EQ(called, 3u);
 }
+
+TEST_F(LossReporterTest, shouldNotReadIfErrorBufferIsLessThanOneEntry)
+{
+    const uint8_t too_small_buffer[4] = { 10 };
+    ASSERT_EQ(0, aeron_loss_reporter_read(too_small_buffer, sizeof(too_small_buffer), LossReporterTest::on_loss_entry, this));
+}
+
+TEST_F(LossReporterTest, shouldNotReadLossStatIfBufferIsLessThanBlockLengthBeforeChannel)
+{
+    uint8_t too_small_buffer[AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH - 2];
+    auto *entry = (aeron_loss_reporter_entry_t *)too_small_buffer;
+    entry->observation_count = 1;
+    entry->total_bytes_lost = 128;
+    entry->first_observation_timestamp = 1797692906000;
+    entry->last_observation_timestamp = 1797692906000;
+    entry->session_id = SESSION_ID;
+
+    ASSERT_EQ(0, aeron_loss_reporter_read(too_small_buffer, sizeof(too_small_buffer), LossReporterTest::on_loss_entry, this));
+}
+
+TEST_F(LossReporterTest, shouldNotReadIfRemainingSpaceIsLessThanOneEntry)
+{
+    const int64_t observationCount = 231;
+    const int64_t totalBytesLost = 897123;
+    const int64_t firstObservation = 1797464071000L;
+    const int64_t lastObservation = 1797464071000L;
+    const int32_t streamId = 80312;
+    const int32_t sessionId = 4217021;
+    const char *channel = "aeron:udp//regular-channel";
+    const char *source = "127.0.0.1:8888";
+    const int32_t entryOneCapacity = AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH +
+        AERON_ALIGN(sizeof(int32_t) + strlen(channel), sizeof(int32_t)) + (sizeof(int32_t) + strlen(source));
+    const int32_t entryOneAlignedCapacity = AERON_ALIGN(entryOneCapacity, AERON_LOSS_REPORTER_ENTRY_ALIGNMENT);
+
+    std::vector<uint8_t> vector(entryOneAlignedCapacity + (AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH - 1));
+    uint8_t *buffer = vector.data();
+    auto *entry = (aeron_loss_reporter_entry_t *)buffer;
+    entry->observation_count = observationCount;
+    entry->total_bytes_lost = totalBytesLost;
+    entry->first_observation_timestamp = firstObservation;
+    entry->last_observation_timestamp = lastObservation;
+    entry->session_id = sessionId;
+    entry->stream_id = streamId;
+
+    uint8_t *ptr = buffer;
+    ptr += AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH;
+    *(int32_t *)ptr = (int32_t)strlen(channel);
+    ptr += sizeof(int32_t);
+    memcpy(ptr, channel, strlen(channel));
+
+    ptr += AERON_ALIGN(strlen(channel), sizeof(int32_t));
+    *(int32_t *)ptr = (int32_t)strlen(source);
+    ptr += sizeof(int32_t);
+    memcpy(ptr, source, strlen(source));
+
+    auto *entry2 = (aeron_loss_reporter_entry_t *)(buffer + entryOneAlignedCapacity);
+    entry2->observation_count = 2;
+
+    size_t called = 0;
+    m_on_loss_entry =
+        [&](
+            int64_t observation_count,
+            int64_t total_bytes_lost,
+            int64_t first_observation_timestamp,
+            int64_t last_observation_timestamp,
+            int32_t session_id,
+            int32_t stream_id,
+            const char *read_channel,
+            int32_t channel_length,
+            const char *read_source,
+            int32_t source_length)
+        {
+            ASSERT_LT(called, 1u);
+            EXPECT_EQ(observation_count, observationCount);
+            EXPECT_EQ(total_bytes_lost, totalBytesLost);
+            EXPECT_EQ(first_observation_timestamp, firstObservation);
+            EXPECT_EQ(last_observation_timestamp, lastObservation);
+            EXPECT_EQ(session_id, sessionId);
+            EXPECT_EQ(stream_id, streamId);
+            EXPECT_EQ(strlen(channel), channel_length);
+            EXPECT_EQ(strlen(source), source_length);
+            EXPECT_EQ(0, memcmp(channel, read_channel, strlen(channel)));
+            EXPECT_EQ(0, memcmp(source, read_source, strlen(source)));
+            called++;
+        };
+
+    ASSERT_EQ(1, aeron_loss_reporter_read(vector.data(), vector.size(), LossReporterTest::on_loss_entry, this));
+}
+
+class LossReporterTestInvalidVariableLength : public LossReporterTest, public testing::WithParamInterface<std::int32_t>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    LossReporterTestInvalidVariableLength,
+    LossReporterTestInvalidVariableLength,
+    testing::Values(std::numeric_limits<std::int32_t>::min(), std::numeric_limits<std::int32_t>::max()));
+
+TEST_P(LossReporterTestInvalidVariableLength, shouldNotExceedEndOfBufferWhenReadingChannelLength)
+{
+    int32_t badLength = GetParam();
+
+    const int64_t observationCount = 1;
+    const int64_t totalBytesLost = 128;
+    const int64_t firstObservation = 1797464071000L;
+    const int64_t lastObservation = 1797464071000L;
+    const int32_t streamId = 13297;
+    const int32_t sessionId = 2139712;
+    const char *channel = "aeron:udp//regular-channel";
+    const char *source = "127.0.0.1:8888";
+
+    auto *entry = (aeron_loss_reporter_entry_t *)m_ptr;
+    entry->observation_count = observationCount;
+    entry->total_bytes_lost = totalBytesLost;
+    entry->first_observation_timestamp = firstObservation;
+    entry->last_observation_timestamp = lastObservation;
+    entry->session_id = sessionId;
+    entry->stream_id = streamId;
+
+    uint8_t *ptr = m_ptr;
+    ptr += AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH;
+    *(int32_t *)ptr = badLength;
+    ptr += sizeof(int32_t);
+    memcpy(ptr, channel, strlen(channel));
+
+    ptr += AERON_ALIGN(strlen(channel), sizeof(int32_t));
+    *(int32_t *)ptr = (int32_t)strlen(source);
+    ptr += sizeof(int32_t);
+    memcpy(ptr, source, strlen(source));
+
+    size_t called = 0;
+    m_on_loss_entry =
+        [&](
+            int64_t observation_count,
+            int64_t total_bytes_lost,
+            int64_t first_observation_timestamp,
+            int64_t last_observation_timestamp,
+            int32_t session_id,
+            int32_t stream_id,
+            const char *read_channel,
+            int32_t channel_length,
+            const char *read_source,
+            int32_t source_length)
+        {
+            ASSERT_LT(called, 1u);
+            EXPECT_EQ(observation_count, observationCount);
+            EXPECT_EQ(total_bytes_lost, totalBytesLost);
+            EXPECT_EQ(first_observation_timestamp, firstObservation);
+            EXPECT_EQ(last_observation_timestamp, lastObservation);
+            EXPECT_EQ(session_id, sessionId);
+            EXPECT_EQ(stream_id, streamId);
+            EXPECT_EQ(strlen(channel), channel_length);
+            EXPECT_EQ(strlen(source), source_length);
+            EXPECT_EQ(0, memcmp(channel, read_channel, strlen(channel)));
+            EXPECT_EQ(0, memcmp(source, read_source, strlen(source)));
+            called++;
+        };
+
+    ASSERT_EQ(0, aeron_loss_reporter_read(m_ptr, CAPACITY, LossReporterTest::on_loss_entry, this));
+}
+
+TEST_P(LossReporterTestInvalidVariableLength, shouldNotExceedEndOfBufferWhenReadingSourceLength)
+{
+    int32_t badLength = GetParam();
+
+    const int64_t observationCount = 1;
+    const int64_t totalBytesLost = 256;
+    const int64_t firstObservation = 1797464071000L;
+    const int64_t lastObservation = 1797464071000L;
+    const int32_t streamId = 56821497;
+    const int32_t sessionId = 97421;
+    const char *channel = "aeron:udp//regular-channel";
+    const char *source = "127.0.0.1:8888";
+
+    auto *entry = (aeron_loss_reporter_entry_t *)m_ptr;
+    entry->observation_count = observationCount;
+    entry->total_bytes_lost = totalBytesLost;
+    entry->first_observation_timestamp = firstObservation;
+    entry->last_observation_timestamp = lastObservation;
+    entry->session_id = sessionId;
+    entry->stream_id = streamId;
+
+    uint8_t *ptr = m_ptr;
+    ptr += AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH;
+    *(int32_t *)ptr = (int32_t)strlen(channel);
+    ptr += sizeof(int32_t);
+    memcpy(ptr, channel, strlen(channel));
+
+    ptr += AERON_ALIGN(strlen(channel), sizeof(int32_t));
+    *(int32_t *)ptr = badLength;
+    ptr += sizeof(int32_t);
+    memcpy(ptr, source, strlen(source));
+
+    size_t called = 0;
+    m_on_loss_entry =
+        [&](
+            int64_t observation_count,
+            int64_t total_bytes_lost,
+            int64_t first_observation_timestamp,
+            int64_t last_observation_timestamp,
+            int32_t session_id,
+            int32_t stream_id,
+            const char *read_channel,
+            int32_t channel_length,
+            const char *read_source,
+            int32_t source_length)
+        {
+            ASSERT_LT(called, 1u);
+            EXPECT_EQ(observation_count, observationCount);
+            EXPECT_EQ(total_bytes_lost, totalBytesLost);
+            EXPECT_EQ(first_observation_timestamp, firstObservation);
+            EXPECT_EQ(last_observation_timestamp, lastObservation);
+            EXPECT_EQ(session_id, sessionId);
+            EXPECT_EQ(stream_id, streamId);
+            EXPECT_EQ(strlen(channel), channel_length);
+            EXPECT_EQ(strlen(source), source_length);
+            EXPECT_EQ(0, memcmp(channel, read_channel, strlen(channel)));
+            EXPECT_EQ(0, memcmp(source, read_source, strlen(source)));
+            called++;
+        };
+
+    ASSERT_EQ(0, aeron_loss_reporter_read(m_ptr, CAPACITY, LossReporterTest::on_loss_entry, this));
+}

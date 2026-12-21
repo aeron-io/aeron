@@ -40,7 +40,7 @@ aeron_loss_reporter_entry_offset_t aeron_loss_reporter_create_entry(
 {
     aeron_loss_reporter_entry_offset_t entry_offset = -1;
     const size_t required_capacity =
-        sizeof(aeron_loss_reporter_entry_t) +
+        AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH +
         AERON_ALIGN((sizeof(int32_t) + channel_length), sizeof(int32_t)) +
         (sizeof(int32_t) + source_length);
 
@@ -55,7 +55,7 @@ aeron_loss_reporter_entry_offset_t aeron_loss_reporter_create_entry(
         entry->session_id = session_id;
         entry->stream_id = stream_id;
 
-        ptr += sizeof(aeron_loss_reporter_entry_t);
+        ptr += AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH;
         *(int32_t *)ptr = (int32_t)channel_length;
         ptr += sizeof(int32_t);
         memcpy(ptr, channel, channel_length);
@@ -117,10 +117,14 @@ size_t aeron_loss_reporter_read(
     size_t records_read = 0;
     size_t offset = 0;
 
-    while (offset < capacity)
+    if (capacity < AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH)
     {
-        const uint8_t *ptr = buffer + offset;
-        aeron_loss_reporter_entry_t *entry = (aeron_loss_reporter_entry_t *)ptr;
+        return records_read;
+    }
+
+    while (offset <= (capacity - AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH))
+    {
+        aeron_loss_reporter_entry_t *entry = (aeron_loss_reporter_entry_t *)(buffer + offset);
 
         int64_t observation_count;
         AERON_GET_ACQUIRE(observation_count, entry->observation_count);
@@ -129,23 +133,41 @@ size_t aeron_loss_reporter_read(
             break;
         }
 
-        ++records_read;
+        size_t channel_offset = offset + AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH;
+        if (channel_offset + sizeof(int32_t) > capacity)
+        {
+            break;
+        }
 
-        ptr += sizeof(aeron_loss_reporter_entry_t);
-        int32_t channel_length = *(int32_t *)ptr;
-        ptr += sizeof(int32_t);
-        const char *channel = (const char *)ptr;
+        int32_t channel_length = *(int32_t *)(buffer + channel_offset);
+        size_t remaining_capacity_at_channel = capacity - (channel_offset + sizeof(int32_t));
+        if (channel_length < 0 || (size_t)channel_length > remaining_capacity_at_channel)
+        {
+            break;
+        }
+        const char *channel = (const char *)(buffer + channel_offset + sizeof(int32_t));
 
-        ptr += AERON_ALIGN(channel_length, sizeof(int32_t));
-        int32_t source_length = *(int32_t *)ptr;
-        ptr += sizeof(int32_t);
-        const char *source = (const char *)ptr;
+        size_t source_offset = channel_offset + AERON_ALIGN(sizeof(int32_t) + channel_length, sizeof(int32_t));
+        if (source_offset + sizeof(int32_t) > capacity)
+        {
+            break;
+        }
+
+        int32_t source_length = *(int32_t *)(buffer + source_offset);
+        size_t remaining_capacity_at_source = capacity - (source_offset + sizeof(int32_t));
+        if (source_length < 0 || (size_t)source_length > remaining_capacity_at_source)
+        {
+            break;
+        }
+        const char *source = (const char *)(buffer + source_offset + sizeof(int32_t));
 
         int64_t total_bytes_lost;
         AERON_GET_ACQUIRE(total_bytes_lost, entry->total_bytes_lost);
 
         int64_t last_observation_timestamp;
         AERON_GET_ACQUIRE(last_observation_timestamp, entry->last_observation_timestamp);
+
+        ++records_read;
 
         entry_func(
             clientd,
@@ -161,7 +183,7 @@ size_t aeron_loss_reporter_read(
             source_length);
 
         const size_t record_length =
-            sizeof(aeron_loss_reporter_entry_t) +
+            AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH +
             AERON_ALIGN((sizeof(int32_t) + channel_length), sizeof(int32_t)) +
             (sizeof(int32_t) + source_length);
         offset += AERON_ALIGN(record_length, AERON_LOSS_REPORTER_ENTRY_ALIGNMENT);

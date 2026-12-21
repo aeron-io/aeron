@@ -12,6 +12,7 @@ using global JVM properties.
 
 === Changelog
 
+* **[Client/C]** Verify channel and source lengths before reading channel and source in aeron_loss_reporter_read.
 * **[Client/Java]** Verify channel and source lengths before reading channel and source in LossReportReader.
 * **[Client/Java]** Use a publication's original registration id for adding and removing destinations asynchronously as
 the synchronous versions do.

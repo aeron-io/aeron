@@ -41,6 +41,7 @@ typedef struct aeron_loss_reporter_entry_stct
 aeron_loss_reporter_entry_t;
 #pragma pack(pop)
 
+#define AERON_LOSS_REPORTER_ENTRY_FIXED_DATA_LENGTH (sizeof(aeron_loss_reporter_entry_t))
 #define AERON_LOSS_REPORTER_ENTRY_ALIGNMENT (AERON_CACHE_LINE_LENGTH)
 
 typedef struct aeron_loss_reporter_stct
