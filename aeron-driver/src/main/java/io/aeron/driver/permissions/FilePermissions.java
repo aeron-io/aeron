@@ -121,51 +121,57 @@ public class FilePermissions
         }
     }
 
+    public static Set<PosixFilePermission> translateToPermissions(final int permissionMode)
+    {
+        final Set<PosixFilePermission> posixFilePermissionsSet = EnumSet.noneOf(PosixFilePermission.class);
+
+        if ((S_IRUSR & permissionMode) == S_IRUSR)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OWNER_READ);
+        }
+        if ((S_IWUSR & permissionMode) == S_IWUSR)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OWNER_WRITE);
+        }
+        if ((S_IXUSR & permissionMode) == S_IXUSR)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OWNER_EXECUTE);
+        }
+
+        if ((S_IRGRP & permissionMode) == S_IRGRP)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.GROUP_READ);
+        }
+        if ((S_IWGRP & permissionMode) == S_IWGRP)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.GROUP_WRITE);
+        }
+        if ((S_IXGRP & permissionMode) == S_IXGRP)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.GROUP_EXECUTE);
+        }
+
+        if ((S_IROTH & permissionMode) == S_IROTH)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OTHERS_READ);
+        }
+        if ((S_IWOTH & permissionMode) == S_IWOTH)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OTHERS_WRITE);
+        }
+        if ((S_IXOTH & permissionMode) == S_IXOTH)
+        {
+            posixFilePermissionsSet.add(PosixFilePermission.OTHERS_EXECUTE);
+        }
+
+        return posixFilePermissionsSet;
+    }
+
     public static FileAttribute<?>[] translate(final int permissionMode)
     {
         if (SystemUtil.isLinux() || SystemUtil.isMac())
         {
-            final Set<PosixFilePermission> posixFilePermissionsSet = EnumSet.noneOf(PosixFilePermission.class);
-
-            if ((S_IRUSR & permissionMode) == S_IRUSR)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OWNER_READ);
-            }
-            if ((S_IWUSR & permissionMode) == S_IWUSR)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OWNER_WRITE);
-            }
-            if ((S_IXUSR & permissionMode) == S_IXUSR)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OWNER_EXECUTE);
-            }
-
-            if ((S_IRGRP & permissionMode) == S_IRGRP)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.GROUP_READ);
-            }
-            if ((S_IWGRP & permissionMode) == S_IWGRP)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.GROUP_WRITE);
-            }
-            if ((S_IXGRP & permissionMode) == S_IXGRP)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.GROUP_EXECUTE);
-            }
-
-            if ((S_IROTH & permissionMode) == S_IROTH)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OTHERS_READ);
-            }
-            if ((S_IWOTH & permissionMode) == S_IWOTH)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OTHERS_WRITE);
-            }
-            if ((S_IXOTH & permissionMode) == S_IXOTH)
-            {
-                posixFilePermissionsSet.add(PosixFilePermission.OTHERS_EXECUTE);
-            }
-
+            final Set<PosixFilePermission> posixFilePermissionsSet = translateToPermissions(permissionMode);
             return new FileAttribute<?>[] { PosixFilePermissions.asFileAttribute(posixFilePermissionsSet) };
         }
 
