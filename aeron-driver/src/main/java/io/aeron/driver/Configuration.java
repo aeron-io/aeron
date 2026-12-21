@@ -1309,13 +1309,13 @@ public final class Configuration
     public static final String DIRECTORY_PERMISSION_MODE_PROP_NAME = "aeron.driver.directory.permission.mode";
 
     @Config
-    public static int DIRECTORY_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_PERMISSIONS;
+    public static final int DIRECTORY_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_PERMISSIONS;
 
     @Config
     public static final String FILE_PERMISSION_MODE_PROP_NAME = "aeron.driver.file.permission.mode";
 
     @Config
-    public static int FILE_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_READWRITE;
+    public static final int FILE_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_READWRITE;
 
     /**
      * CPU the conductor thread is pinned to.

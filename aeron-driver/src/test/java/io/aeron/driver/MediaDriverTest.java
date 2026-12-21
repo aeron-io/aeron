@@ -16,6 +16,12 @@
 package io.aeron.driver;
 
 import io.aeron.Aeron;
+import io.aeron.CncFileDescriptor;
+import io.aeron.Image;
+import io.aeron.Publication;
+import io.aeron.Subscription;
+import io.aeron.driver.permissions.FilePermissions;
+import io.aeron.driver.reports.LossReportUtil;
 import io.aeron.driver.status.DutyCycleStallTracker;
 import io.aeron.driver.status.SystemCounterDescriptor;
 import io.aeron.test.InterruptAfter;
@@ -24,18 +30,27 @@ import io.aeron.test.SystemTestWatcher;
 import io.aeron.test.Tests;
 import io.aeron.test.driver.TestMediaDriver;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -254,6 +269,110 @@ class MediaDriverTest
                     return fileName.startsWith("aeron-driver-") && fileName.endsWith("-error.log");
                 })
                 .count());
+        }
+    }
+
+    private Set<PosixFilePermission> adjustForUmask(final Set<PosixFilePermission> posixFilePermissions)
+    {
+        try
+        {
+            final Set<PosixFilePermission> posixFilePermissionsCopy = EnumSet.copyOf(posixFilePermissions);
+            final Process process = new ProcessBuilder("/bin/sh", "-c", "umask").start();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream())))
+            {
+                final int umaskOutput = Integer.parseInt(reader.readLine().trim(), 8);
+                final Set<PosixFilePermission> umask = FilePermissions.translateToPermissions(umaskOutput);
+
+                for (final PosixFilePermission permission : umask)
+                {
+                    posixFilePermissionsCopy.remove(permission);
+                }
+            }
+            return posixFilePermissionsCopy;
+        }
+        catch (final IOException ioException)
+        {
+            return posixFilePermissions;
+        }
+    }
+
+    @EnabledOnOs(value = {OS.LINUX, OS.MAC})
+    @ParameterizedTest
+    @CsvSource({
+        "0777, 0666, rwxrwxrwx, rw-rw-rw-",
+        "0770, 0660, rwxrwx---, rw-rw----",
+        "0700, 0600, rwx------, rw-------"
+    })
+    void shouldVerifyFilePermissions(
+        final int directoryPermissionMode,
+        final int filePermissionMode,
+        final String expectedDirectoryPosixFilePermissions,
+        final String expectedFilePosixFilePermissions,
+        @TempDir final Path tempDir) throws IOException
+    {
+        final Set<PosixFilePermission> expectedDirectoryPermissions =
+            adjustForUmask(PosixFilePermissions.fromString(expectedDirectoryPosixFilePermissions));
+        final Set<PosixFilePermission> expectedFilePermissions =
+            adjustForUmask(PosixFilePermissions.fromString(expectedFilePosixFilePermissions));
+
+        final Path driverPath = tempDir.resolve("aeron-driver");
+
+        final MediaDriver.Context context = new MediaDriver.Context()
+            .dirDeleteOnStart(false)
+            .aeronDirectoryName(driverPath.toString())
+            .directoryPermissionMode(directoryPermissionMode)
+            .filePermissionMode(filePermissionMode);
+
+        try (TestMediaDriver mediaDriver = TestMediaDriver.launch(context, systemTestWatcher))
+        {
+            final String networkChannel = "aeron:udp?endpoint=localhost:29371|sparse=true|term-length=64k";
+            final String ipcChannel = "aeron:ipc?sparse=true|term-length=64k";
+            final int stream = 7021;
+
+            try (Aeron aeron = Aeron.connect(new Aeron.Context().aeronDirectoryName(mediaDriver.aeronDirectoryName()));
+                 Publication networkPub = aeron.addExclusivePublication(networkChannel, stream);
+                 Subscription networkSub = aeron.addSubscription(networkChannel, stream);
+                 Publication ipcPub = aeron.addPublication(ipcChannel, stream);
+                 Subscription ipcSub = aeron.addSubscription(ipcChannel, stream))
+            {
+                Tests.awaitConnected(networkPub);
+                Tests.awaitConnected(networkSub);
+                Tests.awaitConnected(ipcPub);
+                Tests.awaitConnected(ipcSub);
+
+                final Set<PosixFilePermission> aeronDirPermissions = Files.getPosixFilePermissions(driverPath);
+                final Set<PosixFilePermission> publicationDirPermissions =
+                    Files.getPosixFilePermissions(driverPath.resolve("publications"));
+                final Set<PosixFilePermission> imagesDirPermissions =
+                    Files.getPosixFilePermissions(driverPath.resolve("images"));
+                assertEquals(expectedDirectoryPermissions, aeronDirPermissions);
+                assertEquals(expectedDirectoryPermissions, publicationDirPermissions);
+                assertEquals(expectedDirectoryPermissions, imagesDirPermissions);
+
+                final Set<PosixFilePermission> cncPermissions =
+                    Files.getPosixFilePermissions(driverPath.resolve(CncFileDescriptor.CNC_FILE));
+                final Set<PosixFilePermission> lossReportPermissions =
+                    Files.getPosixFilePermissions(driverPath.resolve(LossReportUtil.LOSS_REPORT_FILE_NAME));
+                assertEquals(expectedFilePermissions, cncPermissions);
+                assertEquals(expectedFilePermissions, lossReportPermissions);
+
+                final Path networkPubLogbufferName = driverPath.resolve("publications")
+                    .resolve(String.format("%d.logbuffer", networkPub.registrationId()));
+                final Image image = networkSub.imageAtIndex(0);
+                final Path networkSubLogbufferName = driverPath.resolve("images")
+                    .resolve(String.format("%d.logbuffer", image.correlationId()));
+                final Path ipcPubLogbufferName = driverPath.resolve("publications")
+                    .resolve(String.format("%d.logbuffer", ipcPub.registrationId()));
+                final Set<PosixFilePermission> networkPubLogbufferPermissions =
+                    Files.getPosixFilePermissions(networkPubLogbufferName);
+                final Set<PosixFilePermission> networkSubLogbufferPermissions =
+                    Files.getPosixFilePermissions(networkSubLogbufferName);
+                final Set<PosixFilePermission> ipcPubLogbufferPermissions =
+                    Files.getPosixFilePermissions(ipcPubLogbufferName);
+                assertEquals(expectedFilePermissions, networkPubLogbufferPermissions);
+                assertEquals(expectedFilePermissions, networkSubLogbufferPermissions);
+                assertEquals(expectedFilePermissions, ipcPubLogbufferPermissions);
+            }
         }
     }
 
