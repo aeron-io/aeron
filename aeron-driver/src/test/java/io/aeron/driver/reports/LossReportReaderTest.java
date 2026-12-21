@@ -15,13 +15,24 @@
  */
 package io.aeron.driver.reports;
 
+import org.agrona.BitUtil;
 import org.agrona.concurrent.AtomicBuffer;
 import org.agrona.concurrent.UnsafeBuffer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 
 import java.nio.ByteBuffer;
 
+import static io.aeron.driver.reports.LossReport.CHANNEL_OFFSET;
+import static io.aeron.driver.reports.LossReport.FIRST_OBSERVATION_OFFSET;
+import static io.aeron.driver.reports.LossReport.LAST_OBSERVATION_OFFSET;
+import static io.aeron.driver.reports.LossReport.OBSERVATION_COUNT_OFFSET;
+import static io.aeron.driver.reports.LossReport.SESSION_ID_OFFSET;
+import static io.aeron.driver.reports.LossReport.STREAM_ID_OFFSET;
+import static io.aeron.driver.reports.LossReport.TOTAL_BYTES_LOST_OFFSET;
+import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
 
@@ -89,5 +100,91 @@ class LossReportReaderTest
             1L, initialBytesLostTwo, timestampMsTwo, timestampMsTwo, sessionIdTwo, streamIdTwo, channelTwo, sourceTwo);
 
         verifyNoMoreInteractions(entryConsumer);
+    }
+
+    @Test
+    void shouldNotReadLossStatIfBufferIsLessThanBlockLengthBeforeChannel()
+    {
+        final UnsafeBuffer unsafeBuffer = new UnsafeBuffer(new byte[CHANNEL_OFFSET - 2]);
+        unsafeBuffer.putLong(OBSERVATION_COUNT_OFFSET, 1);
+        unsafeBuffer.putLong(TOTAL_BYTES_LOST_OFFSET, 128);
+        unsafeBuffer.putLong(FIRST_OBSERVATION_OFFSET, 1797464071000L);
+        unsafeBuffer.putLong(LAST_OBSERVATION_OFFSET, 1797464071000L);
+        unsafeBuffer.putInt(SESSION_ID_OFFSET, 4217021);
+
+        assertEquals(0, LossReportReader.read(unsafeBuffer, entryConsumer));
+
+        verifyNoInteractions(entryConsumer);
+    }
+
+    @Test
+    void shouldNotReadIfRemainingSpaceIsLessThanOneEntry()
+    {
+        final long observationCount = 231;
+        final long totalBytesLost = 897123;
+        final long firstObservation = 1797464071000L;
+        final long lastObservation = 1797464071000L;
+        final int streamId = 80312;
+        final int sessionId = 4217021;
+        final String channel = "aeron:udp//regular-channel";
+        final String source = "127.0.0.1:8888";
+        final int entryOneCapacity = CHANNEL_OFFSET +
+            BitUtil.align(SIZE_OF_INT + channel.length(), SIZE_OF_INT) + (SIZE_OF_INT + source.length());
+        final int entryOneAlignedCapacity = BitUtil.align(entryOneCapacity, LossReport.ENTRY_ALIGNMENT);
+
+        final UnsafeBuffer unsafeBuffer = new UnsafeBuffer(new byte[entryOneAlignedCapacity + (CHANNEL_OFFSET - 1)]);
+        unsafeBuffer.putLong(OBSERVATION_COUNT_OFFSET, observationCount);
+        unsafeBuffer.putLong(TOTAL_BYTES_LOST_OFFSET, totalBytesLost);
+        unsafeBuffer.putLong(FIRST_OBSERVATION_OFFSET, firstObservation);
+        unsafeBuffer.putLong(LAST_OBSERVATION_OFFSET, lastObservation);
+        unsafeBuffer.putInt(SESSION_ID_OFFSET, sessionId);
+        unsafeBuffer.putInt(STREAM_ID_OFFSET, streamId);
+        final int encodedChannelLength = unsafeBuffer.putStringAscii(CHANNEL_OFFSET, channel);
+        unsafeBuffer.putStringAscii(CHANNEL_OFFSET + BitUtil.align(encodedChannelLength, SIZE_OF_INT), source);
+
+        unsafeBuffer.putLong(entryOneAlignedCapacity + OBSERVATION_COUNT_OFFSET, 2);
+
+        assertEquals(1, LossReportReader.read(unsafeBuffer, entryConsumer));
+
+        final InOrder inOrder = inOrder(entryConsumer);
+        inOrder.verify(entryConsumer).accept(
+            observationCount, totalBytesLost, firstObservation, lastObservation, sessionId, streamId, channel, source);
+        verifyNoMoreInteractions(entryConsumer);
+    }
+
+
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MIN_VALUE, Integer.MAX_VALUE })
+    void shouldNotExceedEndOfBufferWhenReadingChannelLength(final int badLength)
+    {
+        buffer.putLong(OBSERVATION_COUNT_OFFSET, 1);
+        buffer.putLong(TOTAL_BYTES_LOST_OFFSET, 128);
+        buffer.putLong(FIRST_OBSERVATION_OFFSET, 1797464071000L);
+        buffer.putLong(LAST_OBSERVATION_OFFSET, 1797464071000L);
+        buffer.putInt(SESSION_ID_OFFSET, 13297);
+        buffer.putInt(STREAM_ID_OFFSET, 2139712);
+        buffer.putInt(CHANNEL_OFFSET, badLength);
+
+        assertEquals(0, LossReportReader.read(buffer, entryConsumer));
+
+        verifyNoInteractions(entryConsumer);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { Integer.MIN_VALUE, Integer.MAX_VALUE })
+    void shouldNotExceedEndOfBufferWhenReadingSourceLength(final int badLength)
+    {
+        buffer.putLong(OBSERVATION_COUNT_OFFSET, 1);
+        buffer.putLong(TOTAL_BYTES_LOST_OFFSET, 256);
+        buffer.putLong(FIRST_OBSERVATION_OFFSET, 1797464071000L);
+        buffer.putLong(LAST_OBSERVATION_OFFSET, 1797464071000L);
+        buffer.putInt(SESSION_ID_OFFSET, 97421);
+        buffer.putInt(STREAM_ID_OFFSET, 56821497);
+        final int encodedChannelLength = buffer.putStringAscii(CHANNEL_OFFSET, "aeron:udp//regular-channel");
+        buffer.putInt(CHANNEL_OFFSET + BitUtil.align(encodedChannelLength, SIZE_OF_INT), badLength);
+
+        assertEquals(0, LossReportReader.read(buffer, entryConsumer));
+
+        verifyNoInteractions(entryConsumer);
     }
 }

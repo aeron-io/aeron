@@ -12,7 +12,8 @@ using global JVM properties.
 
 === Changelog
 
-* **[Java/Client]** Use a publication's original registration id for adding and removing destinations asynchronously as
+* **[Client/Java]** Verify channel and source lengths before reading channel and source in LossReportReader.
+* **[Client/Java]** Use a publication's original registration id for adding and removing destinations asynchronously as
 the synchronous versions do.
 * **[Client/C]** Use a publication's original registration id for its destination commands, as the Java client does.
 (https://github.com/aeron-io/aeron/pull/2318[#2318])

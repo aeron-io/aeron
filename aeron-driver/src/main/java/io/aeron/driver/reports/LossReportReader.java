@@ -116,7 +116,7 @@ public final class LossReportReader
         int recordsRead = 0;
         int offset = 0;
 
-        while (offset < capacity)
+        while (offset <= (capacity - CHANNEL_OFFSET))
         {
             final long observationCount = buffer.getLongVolatile(offset + OBSERVATION_COUNT_OFFSET);
             if (observationCount <= 0)
@@ -124,11 +124,35 @@ public final class LossReportReader
                 break;
             }
 
-            ++recordsRead;
+            final int channelOffset = offset + CHANNEL_OFFSET;
+            if (channelOffset + SIZE_OF_INT > capacity)
+            {
+                break;
+            }
 
-            final String channel = buffer.getStringAscii(offset + CHANNEL_OFFSET);
-            final String source = buffer.getStringAscii(
-                offset + CHANNEL_OFFSET + BitUtil.align(SIZE_OF_INT + channel.length(), SIZE_OF_INT));
+            final int remainingCapacityAtChannel = capacity - (channelOffset + SIZE_OF_INT);
+            final int channelLength = buffer.getInt(channelOffset);
+            if (channelLength < 0 || channelLength > remainingCapacityAtChannel)
+            {
+                break;
+            }
+            final String channel = buffer.getStringAscii(channelOffset);
+
+            final int sourceOffset = channelOffset + BitUtil.align(SIZE_OF_INT + channel.length(), SIZE_OF_INT);
+            if (sourceOffset + SIZE_OF_INT > capacity)
+            {
+                break;
+            }
+
+            final int remainingCapacityAtSource = capacity - (sourceOffset + SIZE_OF_INT);
+            final int sourceLength = buffer.getInt(sourceOffset);
+            if (sourceLength < 0 || sourceLength > remainingCapacityAtSource)
+            {
+                break;
+            }
+            final String source = buffer.getStringAscii(sourceOffset);
+
+            ++recordsRead;
 
             entryConsumer.accept(
                 observationCount,
