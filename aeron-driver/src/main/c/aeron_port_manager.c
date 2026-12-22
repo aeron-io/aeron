@@ -76,19 +76,19 @@ void aeron_wildcard_port_manager_delete(aeron_wildcard_port_manager_t *port_mana
 
 uint16_t aeron_wildcard_port_manager_find_open_port(aeron_wildcard_port_manager_t *port_manager)
 {
-    for (uint16_t i = port_manager->next_port; i <= port_manager->high_port; i++)
+    for (uint32_t i = port_manager->next_port; i <= port_manager->high_port; i++)
     {
         if (aeron_int64_counter_map_get(&port_manager->port_table, i) == 0)
         {
-            return i;
+            return (uint16_t)i;
         }
     }
 
-    for (uint16_t i = port_manager->low_port; i <= port_manager->next_port; i++)
+    for (uint32_t i = port_manager->low_port; i < port_manager->next_port; i++)
     {
         if (aeron_int64_counter_map_get(&port_manager->port_table, i) == 0)
         {
-            return i;
+            return (uint16_t)i;
         }
     }
 
@@ -108,11 +108,7 @@ int aeron_wildcard_port_manager_allocate_open_port(aeron_wildcard_port_manager_t
         return -1;
     }
 
-    port_manager->next_port = port + 1;
-    if (port_manager->next_port > port_manager->high_port)
-    {
-        port_manager->next_port = port_manager->low_port;
-    }
+    port_manager->next_port = port < port_manager->high_port ? port + 1 : port_manager->low_port;
 
     if (aeron_int64_counter_map_add_and_get(&port_manager->port_table, port, 1, NULL) == -1)
     {

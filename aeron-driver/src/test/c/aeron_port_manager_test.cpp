@@ -198,6 +198,31 @@ TEST_F(WildcardPortManagerTest, ShouldAllocateSkippingInUseOnCycle)
     assert_managed_port_eq(20002, m_dynamic_control_channel, 0);
 }
 
+TEST_F(WildcardPortManagerTest, ShouldAllocateOnCyclingThroughRangeEndingAtMaxPort)
+{
+    ASSERT_EQ(0, aeron_wildcard_port_manager_init(&m_port_manager, false));
+    aeron_wildcard_port_manager_set_range(&m_port_manager, 65533, 65535);
+
+    assert_managed_port_eq(65533, m_dynamic_endpoint_channel, 0);
+    assert_managed_port_eq(65534, m_dynamic_endpoint_channel, 0);
+    assert_managed_port_eq(65535, m_dynamic_endpoint_channel, 0);
+    assert_managed_port_err(m_dynamic_endpoint_channel, 0);
+    free_managed_port(65533);
+    assert_managed_port_eq(65533, m_dynamic_endpoint_channel, 0);
+}
+
+TEST_F(WildcardPortManagerTest, ShouldAllocateSkippingInUseMaxPort)
+{
+    ASSERT_EQ(0, aeron_wildcard_port_manager_init(&m_port_manager, false));
+    aeron_wildcard_port_manager_set_range(&m_port_manager, 65533, 65535);
+
+    assert_managed_port_eq(65535, m_dynamic_endpoint_channel, 65535);
+    assert_managed_port_eq(65533, m_dynamic_endpoint_channel, 0);
+    assert_managed_port_eq(65534, m_dynamic_endpoint_channel, 0);
+    free_managed_port(65533);
+    assert_managed_port_eq(65533, m_dynamic_endpoint_channel, 0);
+}
+
 TEST_F(WildcardPortManagerTest, ShouldSupportIPv6)
 {
     ASSERT_EQ(0, aeron_wildcard_port_manager_init(&m_port_manager, false));
