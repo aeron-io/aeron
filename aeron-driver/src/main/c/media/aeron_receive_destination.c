@@ -75,6 +75,7 @@ int aeron_receive_destination_create(
         destination_channel->interface_index,
         0 != destination_channel->multicast_ttl ? destination_channel->multicast_ttl : context->multicast_ttl,
         is_media_timestamping,
+        AERON_URI_ATS_STATUS_ENABLED == destination_channel->ats_status,
     };
 
     if (context->udp_channel_transport_bindings->init_func(

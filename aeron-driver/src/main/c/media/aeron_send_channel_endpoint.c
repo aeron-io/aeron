@@ -124,6 +124,7 @@ int aeron_send_channel_endpoint_create(
         channel->interface_index,
         0 != channel->multicast_ttl ? channel->multicast_ttl : context->multicast_ttl,
         false,
+        AERON_URI_ATS_STATUS_ENABLED == channel->ats_status,
     };
 
     if (context->udp_channel_transport_bindings->init_func(
