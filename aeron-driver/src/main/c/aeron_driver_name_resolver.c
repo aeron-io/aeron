@@ -766,6 +766,7 @@ void aeron_driver_name_resolver_receive(
         {
             aeron_resolution_header_ipv4_t *ip4_hdr = (aeron_resolution_header_ipv4_t *)resolution_header;
             if (length < sizeof(aeron_resolution_header_ipv4_t) ||
+                ip4_hdr->name_length <= 0 || AERON_RES_HEADER_MAX_NAME_LENGTH < ip4_hdr->name_length ||
                 length < (entry_length = aeron_res_header_entry_length_ipv4(ip4_hdr)))
             {
                 aeron_counter_increment(resolver->invalid_packets_counter);
@@ -780,6 +781,7 @@ void aeron_driver_name_resolver_receive(
         {
             aeron_resolution_header_ipv6_t *ip6_hdr = (aeron_resolution_header_ipv6_t *)resolution_header;
             if (length < sizeof(aeron_resolution_header_ipv6_t) ||
+                ip6_hdr->name_length <= 0 || AERON_RES_HEADER_MAX_NAME_LENGTH < ip6_hdr->name_length ||
                 length < (entry_length = aeron_res_header_entry_length_ipv6(ip6_hdr)))
             {
                 aeron_counter_increment(resolver->invalid_packets_counter);

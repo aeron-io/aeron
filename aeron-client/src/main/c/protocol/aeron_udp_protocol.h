@@ -120,6 +120,7 @@ aeron_rttm_header_t;
 
 #define AERON_RES_HEADER_ADDRESS_LENGTH_IP4 (4u)
 #define AERON_RES_HEADER_ADDRESS_LENGTH_IP6 (16u)
+#define AERON_RES_HEADER_MAX_NAME_LENGTH (512)
 
 #pragma pack(push)
 #pragma pack(1)
