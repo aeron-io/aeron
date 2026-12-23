@@ -12,6 +12,9 @@ using global JVM properties.
 
 === Changelog
 
+* **[Client/C]** Reject durations with an incomplete unit or trailing characters. (https://github.com/aeron-io/aeron/pull/2327[#2327])
+* **[Driver/C]** Validate the name length of a resolution entry in the driver name resolver. (https://github.com/aeron-io/aeron/pull/2333[#2333])
+* **[Driver/C]** Fix wildcard port range that ends at 65535. (https://github.com/aeron-io/aeron/pull/2329[#2329])
 * **[Client/C]** Verify channel and source lengths before reading channel and source in aeron_loss_reporter_read.
 * **[Client/Java]** Verify channel and source lengths before reading channel and source in LossReportReader.
 * **[Client/Java]** Use a publication's original registration id for adding and removing destinations asynchronously as
