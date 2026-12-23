@@ -213,7 +213,7 @@ int aeron_parse_duration_ns(const char *str, uint64_t *result)
 
             case 'm':
             case 'M':
-                if ('s' != *(end + 1) && 'S' != *(end + 1) && '\0' != *(end + 2))
+                if (('s' != *(end + 1) && 'S' != *(end + 1)) || '\0' != *(end + 2))
                 {
                     return -1;
                 }
@@ -230,7 +230,7 @@ int aeron_parse_duration_ns(const char *str, uint64_t *result)
 
             case 'u':
             case 'U':
-                if ('s' != *(end + 1) && 'S' != *(end + 1) && '\0' != *(end + 2))
+                if (('s' != *(end + 1) && 'S' != *(end + 1)) || '\0' != *(end + 2))
                 {
                     return -1;
                 }
@@ -247,7 +247,7 @@ int aeron_parse_duration_ns(const char *str, uint64_t *result)
 
             case 'n':
             case 'N':
-                if ('s' != *(end + 1) && 'S' != *(end + 1) && '\0' != *(end + 2))
+                if (('s' != *(end + 1) && 'S' != *(end + 1)) || '\0' != *(end + 2))
                 {
                     return -1;
                 }

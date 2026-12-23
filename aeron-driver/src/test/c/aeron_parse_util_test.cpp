@@ -148,6 +148,15 @@ TEST_F(ParseUtilTest, shouldNotParseInvalidDuration)
     EXPECT_EQ(aeron_parse_duration_ns("-8", &duration_ns), -1);
     EXPECT_EQ(aeron_parse_duration_ns("123ps", &duration_ns), -1);
     EXPECT_EQ(aeron_parse_duration_ns("s", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5m", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5u", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5n", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5mx", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5ux", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5nx", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5msx", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5usx", &duration_ns), -1);
+    EXPECT_EQ(aeron_parse_duration_ns("5nsx", &duration_ns), -1);
 }
 
 class ParseUtilTestValidDuration : public testing::TestWithParam<std::tuple<const char *, uint64_t>>
