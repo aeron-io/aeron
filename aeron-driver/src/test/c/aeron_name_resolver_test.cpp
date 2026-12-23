@@ -30,6 +30,17 @@ extern "C"
 #include "agent/aeron_driver_agent.h"
 #include "aeron_csv_table_name_resolver.h"
 #include "agent/aeron_driver_agent.h"
+
+void aeron_driver_name_resolver_receive(
+    aeron_udp_channel_data_paths_t *data_paths,
+    aeron_udp_channel_transport_t *transport,
+    void *receiver_clientd,
+    void *endpoint_clientd,
+    void *destination_clientd,
+    uint8_t *buffer,
+    size_t length,
+    struct sockaddr_storage *addr,
+    struct timespec *media_receive_timestamp);
 }
 
 #define METADATA_LENGTH (32 * 1024)
@@ -861,6 +872,76 @@ TEST_F(NameResolverTest, shouldHandleSettingNameOnHeader)
     address.ss_family = AF_UNIX;
     ASSERT_EQ(-1, aeron_driver_name_resolver_set_resolution_header_from_sockaddr(
         resolution_header, sizeof(buffer), flags, &address, hostname, strlen(hostname)));
+}
+
+class NameResolverNameLengthTest : public NameResolverTest, public testing::WithParamInterface<std::tuple<int8_t, int16_t>>
+{
+};
+
+INSTANTIATE_TEST_SUITE_P(
+    NameResolverNameLengthTest,
+    NameResolverNameLengthTest,
+    testing::Values(
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP4_MD, (int16_t)-1),
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP6_MD, (int16_t)-1),
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP4_MD, (int16_t)0),
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP6_MD, (int16_t)0),
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP4_MD, (int16_t)(AERON_RES_HEADER_MAX_NAME_LENGTH + 1)),
+        std::make_tuple((int8_t)AERON_RES_HEADER_TYPE_NAME_TO_IP6_MD, (int16_t)(AERON_RES_HEADER_MAX_NAME_LENGTH + 1))));
+
+TEST_P(NameResolverNameLengthTest, shouldRejectResolutionEntryWithInvalidNameLength)
+{
+    const int8_t res_type = std::get<0>(GetParam());
+    const int16_t name_length = std::get<1>(GetParam());
+
+    initResolver(&m_a, AERON_NAME_RESOLVER_DRIVER, "", 0, "A", "0.0.0.0:8050");
+
+    uint8_t buffer[1024];
+    memset(buffer, 'x', sizeof(buffer));
+
+    auto *frame_header = (aeron_frame_header_t *)&buffer[0];
+    frame_header->version = AERON_FRAME_HEADER_VERSION;
+    frame_header->flags = 0;
+    frame_header->type = AERON_HDR_TYPE_RES;
+
+    auto *resolution_header = (aeron_resolution_header_t *)&buffer[sizeof(aeron_frame_header_t)];
+    resolution_header->res_type = res_type;
+    resolution_header->res_flags = 0;
+    resolution_header->udp_port = 9999;
+    resolution_header->age_in_ms = 0;
+
+    size_t header_length;
+    if (AERON_RES_HEADER_TYPE_NAME_TO_IP4_MD == res_type)
+    {
+        auto *ip4_hdr = (aeron_resolution_header_ipv4_t *)resolution_header;
+        memset(ip4_hdr->addr, 1, sizeof(ip4_hdr->addr));
+        ip4_hdr->name_length = name_length;
+        header_length = sizeof(aeron_resolution_header_ipv4_t);
+    }
+    else
+    {
+        auto *ip6_hdr = (aeron_resolution_header_ipv6_t *)resolution_header;
+        memset(ip6_hdr->addr, 1, sizeof(ip6_hdr->addr));
+        ip6_hdr->name_length = name_length;
+        header_length = sizeof(aeron_resolution_header_ipv6_t);
+    }
+
+    const size_t length =
+        sizeof(aeron_frame_header_t) + AERON_ALIGN(header_length + (0 < name_length ? name_length : 0), sizeof(int64_t));
+    ASSERT_LE(length, sizeof(buffer));
+    frame_header->frame_length = (int32_t)length;
+
+    struct sockaddr_storage address = {};
+    address.ss_family = AF_INET;
+
+    int64_t *invalid_packets_counter = aeron_system_counter_addr(
+        &m_a.system_counters, AERON_SYSTEM_COUNTER_INVALID_PACKETS);
+    ASSERT_EQ(0, aeron_counter_get_plain(invalid_packets_counter));
+
+    aeron_driver_name_resolver_receive(
+        nullptr, nullptr, m_a.resolver.state, nullptr, nullptr, buffer, length, &address, nullptr);
+
+    EXPECT_EQ(1, aeron_counter_get_plain(invalid_packets_counter));
 }
 
 TEST_F(NameResolverTest, shouldTimeoutNeighbor)
