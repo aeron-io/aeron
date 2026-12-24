@@ -172,7 +172,7 @@ int aeron_network_publication_create(
 
         for (int i = 1; i < AERON_LOGBUFFER_PARTITION_COUNT; i++)
         {
-            int32_t expected_term_id = (term_id + i) - AERON_LOGBUFFER_PARTITION_COUNT;
+            int32_t expected_term_id = aeron_add_wrap_i32(term_id, i - AERON_LOGBUFFER_PARTITION_COUNT);
             active_index = (active_index + 1) % AERON_LOGBUFFER_PARTITION_COUNT;
             _pub->log_meta_data->term_tail_counters[active_index] = expected_term_id * (INT64_C(1) << 32);
         }
@@ -184,7 +184,7 @@ int aeron_network_publication_create(
         _pub->log_meta_data->term_tail_counters[0] = initial_term_id * (INT64_C(1) << 32);
         for (int i = 1; i < AERON_LOGBUFFER_PARTITION_COUNT; i++)
         {
-            int32_t expected_term_id = (initial_term_id + i) - AERON_LOGBUFFER_PARTITION_COUNT;
+            int32_t expected_term_id = aeron_add_wrap_i32(initial_term_id, i - AERON_LOGBUFFER_PARTITION_COUNT);
             _pub->log_meta_data->term_tail_counters[i] = expected_term_id * (INT64_C(1) << 32);
         }
 
