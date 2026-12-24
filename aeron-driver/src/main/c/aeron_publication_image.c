@@ -474,8 +474,9 @@ void aeron_publication_image_on_gap_detected(void *clientd, int32_t term_id, int
     }
 }
 
-void aeron_publication_image_track_rebuild(aeron_publication_image_t *image, int64_t now_ns)
+int aeron_publication_image_track_rebuild(aeron_publication_image_t *image, int64_t now_ns)
 {
+    int work_count = 0;
     uint8_t is_publication_revoked;
 
     AERON_GET_ACQUIRE(is_publication_revoked, image->log_meta_data->is_publication_revoked);
@@ -502,7 +503,7 @@ void aeron_publication_image_track_rebuild(aeron_publication_image_t *image, int
 
         if (INT64_MAX == min_sub_pos)
         {
-            return;
+            return work_count;
         }
 
         const int64_t rebuild_position = *image->rcv_pos_position.value_addr > max_sub_pos ?
@@ -546,8 +547,11 @@ void aeron_publication_image_track_rebuild(aeron_publication_image_t *image, int
         {
             aeron_publication_image_clean_buffer_to(image, min_sub_pos - image->term_length);
             aeron_publication_image_schedule_status_message(image, min_sub_pos, window_length);
+            work_count++;
         }
     }
+
+    return work_count;
 }
 
 static inline void aeron_publication_image_track_connection(
