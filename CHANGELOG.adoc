@@ -12,6 +12,8 @@ using global JVM properties.
 
 === Changelog
 
+* **[Java]** Remove PropertiesUtil from Aeron (from https://github.com/aeron-io/aeron/pull/2129[#2129]) in favor of
+using new methods from Agrona's SystemUtil (https://github.com/aeron-io/agrona/commit/3b4a46d69e3a21719505ccb5820ccc760e29a468).
 * **[Driver/C]** Parse the tagged flow control group min size with strtoll. (https://github.com/aeron-io/aeron/pull/2324[#2324])
 * **[Client/C]** Declare the functions that Windows-only code calls without a declaration. (https://github.com/aeron-io/aeron/pull/2322[#2322])
 * **[CI]** Add a CodeQL C/C++ scan on Windows. (https://github.com/aeron-io/aeron/pull/2312[#2312])

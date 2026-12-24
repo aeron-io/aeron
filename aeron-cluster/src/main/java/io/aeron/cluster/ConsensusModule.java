@@ -105,10 +105,6 @@ import static io.aeron.CommonContext.UDP_CHANNEL;
 import static io.aeron.CommonContext.driverFilePageSize;
 import static io.aeron.CommonContext.fallbackLogger;
 import static io.aeron.CommonContext.threadName;
-import static io.aeron.PropertiesUtil.getBoolean;
-import static io.aeron.PropertiesUtil.getDurationInNanos;
-import static io.aeron.PropertiesUtil.getInteger;
-import static io.aeron.PropertiesUtil.getSizeAsInt;
 import static io.aeron.cluster.ConsensusModule.Configuration.CLUSTER_CLIENT_TIMEOUT_COUNT_TYPE_ID;
 import static io.aeron.cluster.ConsensusModule.Configuration.CLUSTER_CLOCK_PROP_NAME;
 import static io.aeron.cluster.ConsensusModule.Configuration.CLUSTER_CPU_AFFINITY_PROP_NAME;
@@ -123,6 +119,10 @@ import static io.aeron.cluster.ConsensusModule.Configuration.SNAPSHOT_COUNTER_TY
 import static io.aeron.cluster.service.ClusteredServiceContainer.Configuration.MAX_SERVICE_COUNT;
 import static java.lang.Boolean.parseBoolean;
 import static org.agrona.BitUtil.findNextPositivePowerOfTwo;
+import static org.agrona.SystemUtil.getBoolean;
+import static org.agrona.SystemUtil.getDurationInNanos;
+import static org.agrona.SystemUtil.getInteger;
+import static org.agrona.SystemUtil.getSizeAsInt;
 import static org.agrona.SystemUtil.loadPropertiesFiles;
 
 /**

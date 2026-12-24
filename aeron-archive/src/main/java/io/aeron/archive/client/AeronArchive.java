@@ -70,14 +70,14 @@ import static io.aeron.CommonContext.SPARSE_PARAM_NAME;
 import static io.aeron.CommonContext.TERM_LENGTH_PARAM_NAME;
 import static io.aeron.CommonContext.checkDebugTimeout;
 import static io.aeron.CommonContext.getAeronDirectoryName;
-import static io.aeron.PropertiesUtil.getDurationInNanos;
-import static io.aeron.PropertiesUtil.getInteger;
-import static io.aeron.PropertiesUtil.getProperty;
-import static io.aeron.PropertiesUtil.getSizeAsInt;
 import static io.aeron.driver.Configuration.IDLE_MAX_PARK_NS;
 import static io.aeron.driver.Configuration.IDLE_MAX_SPINS;
 import static io.aeron.driver.Configuration.IDLE_MAX_YIELDS;
 import static io.aeron.driver.Configuration.IDLE_MIN_PARK_NS;
+import static org.agrona.SystemUtil.getDurationInNanos;
+import static org.agrona.SystemUtil.getInteger;
+import static org.agrona.SystemUtil.getProperty;
+import static org.agrona.SystemUtil.getSizeAsInt;
 
 /**
  * Client for interacting with a local or remote Aeron Archive which records and replays message streams from storage.

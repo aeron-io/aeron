@@ -80,9 +80,9 @@ import java.util.concurrent.TimeUnit;
 
 import static io.aeron.Aeron.NULL_VALUE;
 import static io.aeron.CommonContext.REJOIN_PARAM_NAME;
-import static io.aeron.PropertiesUtil.getDurationInNanos;
-import static io.aeron.PropertiesUtil.getInteger;
-import static io.aeron.PropertiesUtil.getProperty;
+import static org.agrona.SystemUtil.getDurationInNanos;
+import static org.agrona.SystemUtil.getInteger;
+import static org.agrona.SystemUtil.getProperty;
 
 /**
  * Client for interacting with an Aeron Cluster.

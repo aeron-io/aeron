@@ -71,13 +71,12 @@ import static io.aeron.CncFileDescriptor.CNC_FILE;
 import static io.aeron.CncFileDescriptor.TO_DRIVER_BUFFER_LENGTH_FIELD_OFFSET;
 import static io.aeron.CncFileDescriptor.cncVersionOffset;
 import static io.aeron.CncFileDescriptor.createToDriverBuffer;
-import static io.aeron.PropertiesUtil.getBoolean;
-import static io.aeron.PropertiesUtil.getLong;
-import static java.lang.Long.getLong;
 import static java.nio.channels.FileChannel.MapMode.READ_WRITE;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
+import static org.agrona.SystemUtil.getBoolean;
+import static org.agrona.SystemUtil.getLong;
 
 /**
  * This class provides the Media Driver and client with common configuration for the Aeron directory.
@@ -164,7 +163,7 @@ public class CommonContext implements Cloneable
     /**
      * Timeout in which the driver is expected to respond or heartbeat.
      */
-    public static final long DRIVER_TIMEOUT_MS = getLong(DRIVER_TIMEOUT_PROP_NAME, DEFAULT_DRIVER_TIMEOUT_MS);
+    public static final long DRIVER_TIMEOUT_MS = Long.getLong(DRIVER_TIMEOUT_PROP_NAME, DEFAULT_DRIVER_TIMEOUT_MS);
 
     /**
      * Value to represent a sessionId that is not to be used.

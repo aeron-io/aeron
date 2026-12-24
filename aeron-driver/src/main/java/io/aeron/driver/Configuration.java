@@ -53,17 +53,17 @@ import java.util.Properties;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 
-import static io.aeron.PropertiesUtil.getDurationInNanos;
-import static io.aeron.PropertiesUtil.getInteger;
-import static io.aeron.PropertiesUtil.getLong;
-import static io.aeron.PropertiesUtil.getSizeAsInt;
-import static io.aeron.PropertiesUtil.getSizeAsLong;
 import static io.aeron.driver.ThreadingMode.DEDICATED;
 import static io.aeron.logbuffer.LogBufferDescriptor.PAGE_MAX_SIZE;
 import static io.aeron.logbuffer.LogBufferDescriptor.PAGE_MIN_SIZE;
 import static java.lang.System.getProperty;
 import static java.nio.ByteOrder.LITTLE_ENDIAN;
 import static org.agrona.BitUtil.fromHex;
+import static org.agrona.SystemUtil.getDurationInNanos;
+import static org.agrona.SystemUtil.getInteger;
+import static org.agrona.SystemUtil.getLong;
+import static org.agrona.SystemUtil.getSizeAsInt;
+import static org.agrona.SystemUtil.getSizeAsLong;
 
 /**
  * Configuration options for the {@link MediaDriver}.

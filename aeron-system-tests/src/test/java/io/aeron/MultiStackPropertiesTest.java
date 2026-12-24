@@ -399,8 +399,7 @@ class MultiStackPropertiesTest
         {
             return className.startsWith("io.aeron.") &&
                 !className.startsWith("io.aeron.test.") &&
-                !className.startsWith(MultiStackPropertiesTest.class.getName()) &&
-                !className.equals(PropertiesUtil.class.getName());
+                !className.startsWith(MultiStackPropertiesTest.class.getName());
         }
 
         private static String describe(final List<StackWalker.StackFrame> frames)
