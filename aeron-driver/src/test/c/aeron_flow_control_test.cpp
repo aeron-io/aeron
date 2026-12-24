@@ -927,6 +927,7 @@ INSTANTIATE_TEST_SUITE_P(
         std::make_tuple("tagged,t:10s,g:100", "tagged", 10000000000, true, 100, false, 0),
         std::make_tuple("tagged,t:10s,g:100/0", "tagged", 10000000000, true, 100, true, 0),
         std::make_tuple("tagged,t:10s,g:100/10", "tagged", 10000000000, true, 100, true, 10),
+        std::make_tuple("tagged,g:100/2147483647", "tagged", 0, true, 100, true, 2147483647),
         std::make_tuple("tagged,g:/10", "tagged", 0, false, -1, true, 10)));
 
 TEST_F(FlowControlTest, shouldParseNull)
@@ -979,7 +980,11 @@ INSTANTIATE_TEST_SUITE_P(
         std::make_tuple("min,o:-1", EINVAL),
         std::make_tuple("tagged,g:1/", EINVAL),
         std::make_tuple("tagged,g:", EINVAL),
-        std::make_tuple("tagged,g:/", EINVAL)));
+        std::make_tuple("tagged,g:/", EINVAL),
+        std::make_tuple("tagged,g:100/-1", EINVAL),
+        std::make_tuple("tagged,g:100/2147483648", EINVAL),
+        std::make_tuple("tagged,g:100/-2147483649", EINVAL),
+        std::make_tuple("tagged,g:100/9223372036854775808", EINVAL)));
 
 TEST(CalculateRetransmissionTest, shouldUseResendLengthIfSmallestValue)
 {

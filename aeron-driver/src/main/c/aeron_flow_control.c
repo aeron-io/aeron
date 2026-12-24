@@ -594,7 +594,7 @@ int aeron_flow_control_parse_tagged_options(
                     end_ptr = "";
                     errno = 0;
 
-                    const long group_min_size = strtol(group_min_size_ptr, &end_ptr, 10);
+                    const long long group_min_size = strtoll(group_min_size_ptr, &end_ptr, 10);
 
                     if (0 == errno &&
                         '\0' == *end_ptr &&
