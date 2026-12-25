@@ -414,7 +414,7 @@ int aeron_address_split(const char *address_str, aeron_parsed_address_t *parsed_
         int port_begin = colon_index + 1;
         int length = i - port_begin;
 
-        if (length >= AERON_MAX_PORT_LENGTH)
+        if (length < 0 || length >= AERON_MAX_PORT_LENGTH)
         {
             AERON_SET_ERR(EINVAL, "port invalid: %s", address_str);
             return -1;
@@ -444,7 +444,7 @@ int aeron_address_split(const char *address_str, aeron_parsed_address_t *parsed_
         length =  is_scoped ? length -1 : length - 2;
     }
 
-    if (length >= AERON_MAX_HOST_LENGTH)
+    if (length < 0 || length >= AERON_MAX_HOST_LENGTH)
     {
         AERON_SET_ERR(EINVAL, "host address invalid: %s", address_str);
         return -1;
@@ -548,7 +548,7 @@ int aeron_interface_split(const char *interface_str, aeron_parsed_interface_t *p
         int port_begin = colon_index + 1;
         int length = slash_index > 0 ? slash_index - port_begin : i - port_begin;
 
-        if (length >= AERON_MAX_PORT_LENGTH)
+        if (length < 0 || length >= AERON_MAX_PORT_LENGTH)
         {
             AERON_SET_ERR(EINVAL, "port invalid: %s", interface_str);
             return -1;
@@ -583,7 +583,7 @@ int aeron_interface_split(const char *interface_str, aeron_parsed_interface_t *p
         length =  is_scoped ? length -1 : length - 2;
     }
 
-    if (length >= AERON_MAX_HOST_LENGTH)
+    if (length < 0 || length >= AERON_MAX_HOST_LENGTH)
     {
         AERON_SET_ERR(EINVAL, "host address invalid: %s", interface_str);
         return -1;
