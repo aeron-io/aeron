@@ -22,6 +22,13 @@ extern "C"
 #include "aeron_publication_image.h"
 #include "aeron_data_packet_dispatcher.h"
 #include "aeron_driver_receiver.h"
+
+int aeron_driver_subscribable_add_position(
+    aeron_subscribable_t *subscribable,
+    aeron_subscription_link_t *link,
+    int32_t counter_id,
+    int64_t *value_addr,
+    int64_t now_ns);
 }
 
 #define CAPACITY (32 * 1024)
@@ -916,6 +923,37 @@ TEST_P(TermOffsetValidationTest, shouldRejectPacketIfFirstFrameHasWrongTermOffse
     EXPECT_EQ(0, aeron_publication_image_insert_packet(
         &image, &destination, term_id, term_offset, data, 64, &addr, nullptr));
     EXPECT_EQ(1, invalid_packets);
+}
+
+TEST_F(PublicationImageTest, shouldCountScheduledStatusMessageAsWorkWhenTrackingRebuild)
+{
+    const char *uri = "aeron:udp?endpoint=localhost:9090";
+    aeron_receive_channel_endpoint_t *endpoint = createEndpoint(uri);
+    ASSERT_NE(nullptr, endpoint) << aeron_errmsg();
+
+    aeron_publication_image_t *image = createImage(endpoint, endpoint->destinations.array[0].destination, 777, 42);
+    ASSERT_NE(nullptr, image) << aeron_errmsg();
+
+    const int64_t now_ns = 0;
+    EXPECT_EQ(0, aeron_publication_image_track_rebuild(image, now_ns));
+
+    int64_t subscriber_position = 0;
+    aeron_subscription_link_t link = {};
+    link.is_tether = true;
+    ASSERT_EQ(0, aeron_driver_subscribable_add_position(
+        &image->conductor_fields.subscribable, &link, 1, &subscriber_position, now_ns));
+
+    EXPECT_EQ(0, aeron_publication_image_track_rebuild(image, now_ns));
+
+    const int64_t threshold = image->next_sm_receiver_window_length / 4;
+    subscriber_position = threshold;
+    EXPECT_EQ(0, aeron_publication_image_track_rebuild(image, now_ns));
+
+    subscriber_position = threshold + AERON_LOGBUFFER_FRAME_ALIGNMENT;
+    EXPECT_EQ(1, aeron_publication_image_track_rebuild(image, now_ns));
+    EXPECT_EQ(subscriber_position, image->next_sm_position);
+
+    EXPECT_EQ(0, aeron_publication_image_track_rebuild(image, now_ns));
 }
 
 TEST_F(PublicationImageTest, shouldRejectPacketIfItContainsTrailingBytes)
