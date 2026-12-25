@@ -62,6 +62,7 @@ import org.agrona.collections.MutableInteger;
 import org.agrona.collections.MutableLong;
 import org.agrona.concurrent.Agent;
 import org.agrona.concurrent.AgentInvoker;
+import org.agrona.concurrent.AgentTerminationException;
 import org.agrona.concurrent.AtomicBuffer;
 import org.agrona.concurrent.IdleStrategy;
 import org.agrona.concurrent.ManyToOneConcurrentLinkedQueue;
@@ -100,8 +101,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
 import java.util.stream.Stream;
 
@@ -754,6 +757,91 @@ class ArchiveTest
 
             // the archive marks itself terminated after closing its recordings
             Tests.await(() -> NULL_VALUE == archiveCtx.archiveMarkFile().activityTimestampVolatile());
+        }
+        finally
+        {
+            archiveCtx.deleteDirectory();
+            driverCtx.deleteDirectory();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "recorder", "replayer" })
+    @InterruptAfter(10)
+    void shouldTerminateWhenSessionWorkerThreadExitsUnexpectedly(final String sessionWorker)
+    {
+        final AtomicReference<Thread> conductorThread = new AtomicReference<>();
+        final AtomicReference<Thread> recorderThread = new AtomicReference<>();
+        final AtomicReference<Thread> replayerThread = new AtomicReference<>();
+        final AtomicReference<Throwable> terminationException = new AtomicReference<>();
+        final MediaDriver.Context driverCtx = new MediaDriver.Context().dirDeleteOnStart(true);
+        final Archive.Context archiveCtx = TestContexts.localhostArchive()
+            .deleteArchiveOnStart(true)
+            .threadingMode(DEDICATED)
+            .threadFactory((runnable) -> newThread(runnable, conductorThread))
+            .recorderThreadFactory((runnable) -> newThread(runnable, recorderThread))
+            .replayerThreadFactory((runnable) -> newThread(runnable, replayerThread))
+            .errorHandler((throwable) ->
+            {
+                if (throwable instanceof AgentTerminationException)
+                {
+                    terminationException.compareAndSet(null, throwable);
+                }
+            });
+
+        try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx))
+        {
+            final AtomicReference<Thread> workerThread =
+                "recorder".equals(sessionWorker) ? recorderThread : replayerThread;
+            Tests.await(() -> null != workerThread.get() && workerThread.get().isAlive());
+            workerThread.get().interrupt();
+
+            Tests.await(() -> !conductorThread.get().isAlive());
+            assertEquals("unexpected " + sessionWorker + " termination", terminationException.get().getMessage());
+        }
+        finally
+        {
+            archiveCtx.deleteDirectory();
+            driverCtx.deleteDirectory();
+        }
+    }
+
+    @Test
+    @InterruptAfter(10)
+    void shouldTerminateWhenRecorderThreadTerminatesWithError()
+    {
+        final AtomicBoolean failRecorder = new AtomicBoolean();
+        final AtomicReference<Thread> conductorThread = new AtomicReference<>();
+        final AtomicReference<Thread> recorderThread = new AtomicReference<>();
+        final AtomicReference<Throwable> terminationException = new AtomicReference<>();
+        final MediaDriver.Context driverCtx = new MediaDriver.Context().dirDeleteOnStart(true);
+        final Archive.Context archiveCtx = TestContexts.localhostArchive()
+            .deleteArchiveOnStart(true)
+            .threadingMode(DEDICATED)
+            .threadFactory((runnable) -> newThread(runnable, conductorThread))
+            .replayerThreadFactory(Thread::new)
+            .recorderIdleStrategySupplier(() -> new FailOnDemandIdleStrategy(failRecorder))
+            .recorderThreadFactory((runnable) ->
+            {
+                final Thread thread = newThread(runnable, recorderThread);
+                thread.setUncaughtExceptionHandler((t, ex) -> {});
+                return thread;
+            })
+            .errorHandler((throwable) ->
+            {
+                if (throwable instanceof AgentTerminationException)
+                {
+                    terminationException.compareAndSet(null, throwable);
+                }
+            });
+
+        try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx))
+        {
+            Tests.await(() -> null != recorderThread.get() && recorderThread.get().isAlive());
+            failRecorder.set(true);
+
+            Tests.await(() -> !conductorThread.get().isAlive());
+            assertEquals("unexpected recorder termination", terminationException.get().getMessage());
         }
         finally
         {
@@ -1814,6 +1902,48 @@ class ArchiveTest
             true,
             null,
             intConsumer);
+    }
+
+    private static Thread newThread(final Runnable runnable, final AtomicReference<Thread> threadRef)
+    {
+        final Thread thread = new Thread(runnable);
+        threadRef.set(thread);
+        return thread;
+    }
+
+    private static final class FailOnDemandIdleStrategy implements IdleStrategy
+    {
+        private final AtomicBoolean shouldFail;
+
+        private FailOnDemandIdleStrategy(final AtomicBoolean shouldFail)
+        {
+            this.shouldFail = shouldFail;
+        }
+
+        @Override
+        public void idle(final int workCount)
+        {
+            if (shouldFail.get())
+            {
+                throw new Error("simulated recorder failure");
+            }
+
+            if (workCount <= 0)
+            {
+                Thread.yield();
+            }
+        }
+
+        @Override
+        public void idle()
+        {
+            idle(0);
+        }
+
+        @Override
+        public void reset()
+        {
+        }
     }
 
     static final class SubscriptionDescriptor
