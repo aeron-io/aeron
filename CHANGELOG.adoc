@@ -12,6 +12,7 @@ using global JVM properties.
 
 === Changelog
 
+* **[Driver/C]** [C] Count scheduled status messages as conductor work, as the Java driver does. (https://github.com/aeron-io/aeron/pull/2337[#2337])
 * **[Java]** Remove PropertiesUtil from Aeron (from https://github.com/aeron-io/aeron/pull/2129[#2129]) in favor of
 using new methods from Agrona's SystemUtil (https://github.com/aeron-io/agrona/commit/3b4a46d69e3a21719505ccb5820ccc760e29a468).
 * **[Driver/C]** Parse the tagged flow control group min size with strtoll. (https://github.com/aeron-io/aeron/pull/2324[#2324])
