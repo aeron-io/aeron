@@ -707,8 +707,12 @@ final class Catalog implements AutoCloseable
 
             final long[] index = catalogIndex.index();
             final int lastPosition = catalogIndex.lastPosition();
-            if (recordingId != index[lastPosition])
+            // invalid recordings are not in the index, but still occupy space in the file
+            // and must be shifted too
+            final int endOfCurrentRecording = recordingOffset + oldFrameLength;
+            if (endOfCurrentRecording < endOfLastRecording)
             {
+                // shift everything behind the current recording to make space for it to grow
                 shiftDataToTheRight(recordingOffset, oldFrameLength, newFrameLength, endOfLastRecording);
                 fixupIndexForShifterRecordings(index, lastPosition, recordingId, shiftBytes);
             }
