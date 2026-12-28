@@ -368,5 +368,6 @@ TEST_F(ParseUtilTest, shouldRejectInterfaceWithNegativePortLength)
     aeron_parsed_interface_t split_interface;
 
     EXPECT_EQ(aeron_interface_split("1.2.3.4/8:1", &split_interface), -1);
+    EXPECT_EQ(aeron_interface_split("1.2.3.4:", &split_interface), -1);
     EXPECT_EQ(aeron_interface_split("a/1:22", &split_interface), -1);
 }

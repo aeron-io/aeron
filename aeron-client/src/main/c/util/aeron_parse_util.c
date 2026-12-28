@@ -405,16 +405,10 @@ int aeron_address_split(const char *address_str, aeron_parsed_address_t *parsed_
     *parsed_address->port = '\0';
     if (colon_index >= 0 && r_brace_index < colon_index)
     {
-        if (i - 1 == colon_index)
-        {
-            AERON_SET_ERR(EINVAL, "port invalid: %s", address_str);
-            return -1;
-        }
-
         int port_begin = colon_index + 1;
         int length = i - port_begin;
 
-        if (length < 0 || length >= AERON_MAX_PORT_LENGTH)
+        if (length <= 0 || length >= AERON_MAX_PORT_LENGTH)
         {
             AERON_SET_ERR(EINVAL, "port invalid: %s", address_str);
             return -1;
@@ -520,13 +514,7 @@ int aeron_interface_split(const char *interface_str, aeron_parsed_interface_t *p
     if (slash_index >= 0)
     {
         int length = i - slash_index;
-        if (length <= 0)
-        {
-            AERON_SET_ERR(EINVAL, "subnet prefix invalid: %s", interface_str);
-            return -1;
-        }
-
-        if (length >= AERON_MAX_PREFIX_LENGTH)
+        if (length <= 0 || length >= AERON_MAX_PREFIX_LENGTH)
         {
             AERON_SET_ERR(EINVAL, "subnet prefix invalid: %s", interface_str);
             return -1;
@@ -539,16 +527,10 @@ int aeron_interface_split(const char *interface_str, aeron_parsed_interface_t *p
     *parsed_interface->port = '\0';
     if (colon_index >= 0 && r_brace_index < colon_index)
     {
-        if (i - 1 == colon_index)
-        {
-            AERON_SET_ERR(EINVAL, "port invalid: %s", interface_str);
-            return -1;
-        }
-
         int port_begin = colon_index + 1;
         int length = slash_index > 0 ? slash_index - port_begin : i - port_begin;
 
-        if (length < 0 || length >= AERON_MAX_PORT_LENGTH)
+        if (length <= 0 || length >= AERON_MAX_PORT_LENGTH)
         {
             AERON_SET_ERR(EINVAL, "port invalid: %s", interface_str);
             return -1;
