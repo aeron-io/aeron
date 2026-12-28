@@ -42,6 +42,8 @@ import java.nio.MappedByteBuffer;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.stream.Stream;
 
 import static io.aeron.archive.Archive.Configuration.CATALOG_FILE_NAME;
@@ -1310,6 +1312,52 @@ class CatalogTest
                 "source can also be a very very very long String and it will not be truncated even if gets " +
                 "very very long");
             assertChecksum(catalog, recordingThreeId, 352, -529628341, checksum);
+        }
+    }
+
+    @Test
+    void replaceRecordingShouldNotOverwriteFollowingRecordingThatIsNotValid()
+    {
+        final String newSourceIdentity = addSuffix("longer source identity", "!", 100);
+        final long recordingFourId;
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            assertTrue(catalog.changeState(recordingThreeId, INVALID));
+
+            catalog.replaceRecording(
+                recordingTwoId,
+                0L,
+                0L,
+                0L,
+                1L,
+                0,
+                SEGMENT_LENGTH,
+                TERM_LENGTH,
+                MTU_LENGTH,
+                7,
+                2,
+                "channelH",
+                "channelH?tag=f",
+                newSourceIdentity);
+
+            recordingFourId = catalog.addNewRecording(
+                0L, 0L, 0, SEGMENT_LENGTH, TERM_LENGTH, MTU_LENGTH, 9, 4, "channelI", "channelI?tag=f", "sourceI");
+        }
+
+        try (Catalog catalog = new Catalog(archiveDir, null, 0, CAPACITY, clock, null, segmentFileBuffer))
+        {
+            final ArrayList<Long> recordingIds = new ArrayList<>();
+            catalog.forEach(
+                (recordingDescriptorOffset, headerEncoder, headerDecoder, descriptorEncoder, descriptorDecoder) ->
+                recordingIds.add(descriptorDecoder.recordingId()));
+
+            assertEquals(
+                Arrays.asList(recordingOneId, recordingTwoId, recordingThreeId, recordingFourId), recordingIds);
+            assertTrue(catalog.hasRecording(recordingOneId));
+            assertTrue(catalog.hasRecording(recordingTwoId));
+            assertFalse(catalog.hasRecording(recordingThreeId));
+            assertTrue(catalog.hasRecording(recordingFourId));
+            assertEquals(recordingFourId + 1, catalog.nextRecordingId());
         }
     }
 
