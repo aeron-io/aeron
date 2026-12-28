@@ -347,3 +347,26 @@ TEST_F(ParseUtilTest, shouldSplitInterface)
     EXPECT_EQ(std::string(split_interface.prefix), "");
     EXPECT_EQ(split_interface.ip_version_hint, 6);
 }
+
+TEST_F(ParseUtilTest, shouldRejectAddressWithNegativeHostLength)
+{
+    aeron_parsed_address_t split_address;
+
+    EXPECT_EQ(aeron_address_split("%[::1]:40123", &split_address), -1);
+}
+
+TEST_F(ParseUtilTest, shouldRejectInterfaceWithNegativeHostLength)
+{
+    aeron_parsed_interface_t split_interface;
+
+    EXPECT_EQ(aeron_interface_split("/[::1]", &split_interface), -1);
+    EXPECT_EQ(aeron_interface_split("%[::1]", &split_interface), -1);
+}
+
+TEST_F(ParseUtilTest, shouldRejectInterfaceWithNegativePortLength)
+{
+    aeron_parsed_interface_t split_interface;
+
+    EXPECT_EQ(aeron_interface_split("1.2.3.4/8:1", &split_interface), -1);
+    EXPECT_EQ(aeron_interface_split("a/1:22", &split_interface), -1);
+}
