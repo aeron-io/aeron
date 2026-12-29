@@ -1363,6 +1363,20 @@ abstract class ArchiveConductor
         }
     }
 
+    private boolean noOtherRecordingSessionUsingRecordingSubscription(
+        final Subscription recordingSubscription, final RecordingSession recordingSession)
+    {
+        for (final RecordingSession session : recordingSessionByIdMap.values())
+        {
+            if (recordingSubscription == session.subscription() && recordingSession != session)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     void closeReplaySession(final ReplaySession session)
     {
         if (!isAbort)
@@ -2001,79 +2015,88 @@ abstract class ArchiveConductor
         final Image image,
         final boolean autoStop)
     {
-        if (recordingSessionByIdMap.size() >= ctx.maxConcurrentRecordings())
+        try
         {
-            final String msg = "max concurrent recordings reached at " + ctx.maxConcurrentRecordings();
-            controlSession.sendErrorResponse(correlationId, MAX_RECORDINGS, msg);
-            errorHandler.onError(new ArchiveEvent(msg));
-            return;
-        }
+            if (recordingSessionByIdMap.size() >= ctx.maxConcurrentRecordings())
+            {
+                final String msg = "max concurrent recordings reached at " + ctx.maxConcurrentRecordings();
+                controlSession.sendErrorResponse(correlationId, MAX_RECORDINGS, msg);
+                throw new ArchiveEvent(msg);
+            }
 
-        final String lowStorageSpaceError = isLowStorageSpace(correlationId, controlSession);
-        if (null != lowStorageSpaceError)
+            final String lowStorageSpaceError = isLowStorageSpace(correlationId, controlSession);
+            if (null != lowStorageSpaceError)
+            {
+                throw new ArchiveEvent(lowStorageSpaceError);
+            }
+
+            final int sessionId = image.sessionId();
+            final int streamId = image.subscription().streamId();
+            final String sourceIdentity = image.sourceIdentity();
+            final int termBufferLength = image.termBufferLength();
+            final int mtuLength = image.mtuLength();
+            final int initialTermId = image.initialTermId();
+            final long startPosition = image.joinPosition();
+            final int segmentFileLength = max(ctx.segmentFileLength(), termBufferLength);
+
+            final long recordingId = catalog.addNewRecording(
+                startPosition,
+                cachedEpochClock.time(),
+                initialTermId,
+                segmentFileLength,
+                termBufferLength,
+                mtuLength,
+                sessionId,
+                streamId,
+                strippedChannel,
+                originalChannel,
+                sourceIdentity);
+
+            final Counter position = RecordingPos.allocate(
+                aeron,
+                counterMetadataBuffer,
+                ctx.archiveId(),
+                recordingId,
+                sessionId,
+                streamId,
+                strippedChannel,
+                sourceIdentity);
+            position.setRelease(startPosition);
+
+            final RecordingSession session = new RecordingSession(
+                correlationId,
+                recordingId,
+                startPosition,
+                segmentFileLength,
+                originalChannel,
+                recordingEventsProxy,
+                image,
+                position,
+                ctx,
+                controlSession,
+                autoStop,
+                recorder);
+
+            controlSession.sendSignal(
+                correlationId,
+                recordingId,
+                image.subscription().registrationId(),
+                image.joinPosition(),
+                RecordingSignal.START);
+
+            recordingSubscriptionRefCounts.incrementAndGet(image.subscription().registrationId());
+            recordingSessionByIdMap.put(recordingId, session);
+            recorder.addSession(session);
+            ctx.recordingSessionCounter().incrementRelease();
+        }
+        catch (final Exception ex)
         {
-            errorHandler.onError(new ArchiveEvent(lowStorageSpaceError));
-            return;
+            errorHandler.onError(ex);
+            if (autoStop && noOtherRecordingSessionUsingRecordingSubscription(image.subscription(), null))
+            {
+                closeAndRemoveRecordingSubscription(image.subscription(), ex.getMessage());
+            }
         }
-
-        final int sessionId = image.sessionId();
-        final int streamId = image.subscription().streamId();
-        final String sourceIdentity = image.sourceIdentity();
-        final int termBufferLength = image.termBufferLength();
-        final int mtuLength = image.mtuLength();
-        final int initialTermId = image.initialTermId();
-        final long startPosition = image.joinPosition();
-        final int segmentFileLength = max(ctx.segmentFileLength(), termBufferLength);
-
-        final long recordingId = catalog.addNewRecording(
-            startPosition,
-            cachedEpochClock.time(),
-            initialTermId,
-            segmentFileLength,
-            termBufferLength,
-            mtuLength,
-            sessionId,
-            streamId,
-            strippedChannel,
-            originalChannel,
-            sourceIdentity);
-
-        final Counter position = RecordingPos.allocate(
-            aeron,
-            counterMetadataBuffer,
-            ctx.archiveId(),
-            recordingId,
-            sessionId,
-            streamId,
-            strippedChannel,
-            sourceIdentity);
-        position.setRelease(startPosition);
-
-        final RecordingSession session = new RecordingSession(
-            correlationId,
-            recordingId,
-            startPosition,
-            segmentFileLength,
-            originalChannel,
-            recordingEventsProxy,
-            image,
-            position,
-            ctx,
-            controlSession,
-            autoStop,
-            recorder);
-
-        controlSession.sendSignal(
-            correlationId,
-            recordingId,
-            image.subscription().registrationId(),
-            image.joinPosition(),
-            RecordingSignal.START);
-
-        recordingSubscriptionRefCounts.incrementAndGet(image.subscription().registrationId());
-        recordingSessionByIdMap.put(recordingId, session);
-        recorder.addSession(session);
-        ctx.recordingSessionCounter().incrementRelease();
     }
 
     private void extendRecordingSession(
@@ -2162,7 +2185,7 @@ abstract class ArchiveConductor
         catch (final Exception ex)
         {
             errorHandler.onError(ex);
-            if (autoStop)
+            if (autoStop && noOtherRecordingSessionUsingRecordingSubscription(image.subscription(), null))
             {
                 closeAndRemoveRecordingSubscription(image.subscription(), ex.getMessage());
             }
