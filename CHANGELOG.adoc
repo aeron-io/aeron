@@ -12,6 +12,7 @@ using global JVM properties.
 
 === Changelog
 
+* **[Archive/Java]** If autostop is enabled and a recording is closed (because image is eos/closed or exception or user has called stopRecordingByIdentity), the recording subscription will only be closed if there are no other recording sessions.
 * **[Archive/Java]** Handle exceptions symmetrically in ArchiveConductor#startRecordingSession and ArchiveConductor#extendRecordingSession.
 If autostop is enabled, the recording subscription will only be closed if there are no other recording sessions.
 * **[Driver/C]** [C] Count scheduled status messages as conductor work, as the Java driver does. (https://github.com/aeron-io/aeron/pull/2337[#2337])

@@ -150,6 +150,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -1609,6 +1610,131 @@ class ArchiveTest
                 Tests.yield();
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    @InterruptAfter(20)
+    void shouldRecordingFromSharedRecordingSubscriptionNotBeCleanedUpAfterUnrelatedRecordingClosed(
+        final boolean autostop, @TempDir final Path temp)
+    {
+        final int streamId = 70123081;
+        final String channel = "aeron:ipc?term-length=64k";
+        final UnsafeBuffer unsafeBuffer = new UnsafeBuffer(new byte[1024]);
+        unsafeBuffer.setMemory(0, 1024, (byte)'x');
+
+        final ErrorHandler errorHandler = mock(ErrorHandler.class);
+        final MediaDriver.Context driverCtx = new MediaDriver.Context()
+            .dirDeleteOnStart(true)
+            .threadingMode(ThreadingMode.SHARED);
+        final Archive.Context archiveCtx = TestContexts.localhostArchive()
+            .maxConcurrentRecordings(2)
+            .deleteArchiveOnStart(true)
+            .threadingMode(SHARED)
+            .archiveDir(temp.resolve("archive").toFile())
+            .errorHandler(errorHandler);
+
+        try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx);
+             AeronArchive aeronArchive = AeronArchive.connect(TestContexts.localhostAeronArchive()))
+        {
+            final Aeron aeron = aeronArchive.context().aeron();
+            final CountersReader counters = aeron.countersReader();
+            final MutableInteger numRecordings = new MutableInteger(NULL_VALUE);
+            counters.forEach((counterId, typeId, key, label) ->
+            {
+                if (ARCHIVE_RECORDING_SESSION_COUNT_TYPE_ID == typeId)
+                {
+                    numRecordings.set(counterId);
+                }
+            });
+
+            aeronArchive.startRecording(channel, streamId, LOCAL, autostop);
+            try (ExclusivePublication pub1 = aeron.addExclusivePublication(channel, streamId))
+            {
+                Tests.awaitConnected(pub1);
+                Tests.await(() -> pub1.offer(unsafeBuffer) > 0);
+
+                final int recordingCounterId = Tests.awaitRecordingCounterId(
+                        aeron.countersReader(), pub1.sessionId(), aeronArchive.archiveId());
+                Tests.await(() -> counters.getCounterValue(recordingCounterId) == pub1.position());
+
+                try (ExclusivePublication pub2 = aeron.addExclusivePublication(channel, streamId))
+                {
+                    Tests.awaitRecordingCounterId(counters, pub2.sessionId(), aeronArchive.archiveId());
+                    Tests.await("2 recordings", () -> 2 == counters.getCounterValue(numRecordings.get()));
+                }
+
+                Tests.await("1 recording", () -> 1 == counters.getCounterValue(numRecordings.get()));
+                Tests.await(() -> pub1.offer(unsafeBuffer) > 0);
+                Tests.await(() -> counters.getCounterValue(recordingCounterId) == pub1.position());
+            }
+        }
+
+        verifyNoInteractions(errorHandler);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    @InterruptAfter(20)
+    void shouldRecordingFromSharedRecordingSubscriptionNotBeCleanedUpAfterUnrelatedRecordingIsStopped(
+        final boolean autostop, @TempDir final Path temp)
+    {
+        final int streamId = 70123081;
+        final String channel = "aeron:ipc?term-length=64k";
+        final UnsafeBuffer unsafeBuffer = new UnsafeBuffer(new byte[1024]);
+        unsafeBuffer.setMemory(0, 1024, (byte)'x');
+
+        final ErrorHandler errorHandler = mock(ErrorHandler.class);
+        final MediaDriver.Context driverCtx = new MediaDriver.Context()
+            .dirDeleteOnStart(true)
+            .threadingMode(ThreadingMode.SHARED);
+        final Archive.Context archiveCtx = TestContexts.localhostArchive()
+            .maxConcurrentRecordings(2)
+            .deleteArchiveOnStart(true)
+            .threadingMode(SHARED)
+            .archiveDir(temp.resolve("archive").toFile())
+            .errorHandler(errorHandler);
+
+        try (ArchivingMediaDriver ignore = ArchivingMediaDriver.launch(driverCtx, archiveCtx);
+             AeronArchive aeronArchive = AeronArchive.connect(TestContexts.localhostAeronArchive()))
+        {
+            final Aeron aeron = aeronArchive.context().aeron();
+            final CountersReader counters = aeron.countersReader();
+            final MutableInteger numRecordings = new MutableInteger(NULL_VALUE);
+            counters.forEach((counterId, typeId, key, label) ->
+            {
+                if (ARCHIVE_RECORDING_SESSION_COUNT_TYPE_ID == typeId)
+                {
+                    numRecordings.set(counterId);
+                }
+            });
+
+            aeronArchive.startRecording(channel, streamId, LOCAL, autostop);
+            try (ExclusivePublication pub1 = aeron.addExclusivePublication(channel, streamId))
+            {
+                Tests.awaitConnected(pub1);
+                Tests.await(() -> pub1.offer(unsafeBuffer) > 0);
+
+                final int recordingCounterId = Tests.awaitRecordingCounterId(
+                    aeron.countersReader(), pub1.sessionId(), aeronArchive.archiveId());
+                Tests.await(() -> counters.getCounterValue(recordingCounterId) == pub1.position());
+
+                try (ExclusivePublication pub2 = aeron.addExclusivePublication(channel, streamId))
+                {
+                    final int recordingCounterId2 = Tests.awaitRecordingCounterId(
+                        aeron.countersReader(), pub2.sessionId(), aeronArchive.archiveId());
+                    final long recordingId2 = RecordingPos.getRecordingId(counters, recordingCounterId2);
+                    Tests.await("2 recordings", () -> 2 == counters.getCounterValue(numRecordings.get()));
+                    assertTrue(aeronArchive.tryStopRecordingByIdentity(recordingId2));
+
+                    Tests.await("1 recording", () -> 1 == counters.getCounterValue(numRecordings.get()));
+                    Tests.await(() -> pub1.offer(unsafeBuffer) > 0);
+                    Tests.await(() -> counters.getCounterValue(recordingCounterId) == pub1.position());
+                }
+            }
+        }
+
+        verifyNoInteractions(errorHandler);
     }
 
     @ParameterizedTest

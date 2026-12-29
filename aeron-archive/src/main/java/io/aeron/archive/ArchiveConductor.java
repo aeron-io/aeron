@@ -1350,7 +1350,8 @@ abstract class ArchiveConductor
             }
         }
 
-        if (recordingSubscriptionRefCounts.decrementAndGet(subscriptionId) <= 0 || session.isAutoStop())
+        if (recordingSubscriptionRefCounts.decrementAndGet(subscriptionId) <= 0 ||
+            (session.isAutoStop() && noOtherRecordingSessionUsingRecordingSubscription(subscription, session)))
         {
             closeAndRemoveRecordingSubscription(subscription, "close recording session");
         }
