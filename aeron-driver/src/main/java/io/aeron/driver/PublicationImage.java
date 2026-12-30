@@ -937,11 +937,6 @@ public final class PublicationImage
      */
     int processPendingLoss()
     {
-        if (isPublicationRevoked(rawLog.metaData()))
-        {
-            return 0;
-        }
-
         int workCount = 0;
         final long changeNumber = (long)END_LOSS_CHANGE_VH.getAcquire(this);
 
@@ -955,19 +950,23 @@ public final class PublicationImage
 
             if (changeNumber == (long)BEGIN_LOSS_CHANGE_VH.getAcquire(this))
             {
-                if (isReliable)
+                if (!isPublicationRevoked(rawLog.metaData()))
                 {
-                    channelEndpoint.sendNakMessage(imageConnections, sessionId, streamId, termId, termOffset, length);
-                    // FIXME: Increment only if sent successfully
-                    nakMessagesSent.incrementRelease();
-                    receiverNaksSent.incrementRelease();
-                }
-                else
-                {
-                    final UnsafeBuffer termBuffer = termBuffers[indexByTerm(initialTermId, termId)];
-                    if (tryFillGap(rawLog.metaData(), termBuffer, termId, termOffset, length))
+                    if (isReliable)
                     {
-                        lossGapFills.incrementRelease();
+                        channelEndpoint.sendNakMessage(
+                            imageConnections, sessionId, streamId, termId, termOffset, length);
+                        // FIXME: Increment only if sent successfully
+                        nakMessagesSent.incrementRelease();
+                        receiverNaksSent.incrementRelease();
+                    }
+                    else
+                    {
+                        final UnsafeBuffer termBuffer = termBuffers[indexByTerm(initialTermId, termId)];
+                        if (tryFillGap(rawLog.metaData(), termBuffer, termId, termOffset, length))
+                        {
+                            lossGapFills.incrementRelease();
+                        }
                     }
                 }
 
