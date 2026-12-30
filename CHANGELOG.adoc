@@ -12,20 +12,29 @@ using global JVM properties.
 
 === Changelog
 
-* **[Archive/Java]** If autostop is enabled and a recording is closed (because image is eos/closed or exception or user has called stopRecordingByIdentity), the recording subscription will only be closed if there are no other recording sessions.
-* **[Archive/Java]** Handle exceptions symmetrically in ArchiveConductor#startRecordingSession and ArchiveConductor#extendRecordingSession.
-If autostop is enabled, the recording subscription will only be closed if there are no other recording sessions.
-* **[Driver/C]** [C] Count scheduled status messages as conductor work, as the Java driver does. (https://github.com/aeron-io/aeron/pull/2337[#2337])
-* **[Java]** Remove PropertiesUtil from Aeron (from https://github.com/aeron-io/aeron/pull/2129[#2129]) in favor of
-using new methods from Agrona's SystemUtil (https://github.com/aeron-io/agrona/commit/3b4a46d69e3a21719505ccb5820ccc760e29a468).
+* **[Driver]** Do not perform publication revocation checks while processing pending loss unless actual loss has
+occurred, i.e. do not perform a volatile read on every duty cycle.
+* **[Archive/Java]** If `autostop` is enabled and a recording is closed (because image is eos/closed or exception or
+user has called `stopRecordingByIdentity`), the recording subscription will only be closed if there are no other
+recording sessions.
+* **[Archive/Java]** Handle exceptions symmetrically in `ArchiveConductor#startRecordingSession` and
+`ArchiveConductor#extendRecordingSession`.
+If `autostop` is enabled, the recording subscription will only be closed if there are no other recording sessions.
+* **[Driver/C]** Count scheduled status messages as conductor work, as the Java driver does.
+(https://github.com/aeron-io/aeron/pull/2337[#2337])
+* **[Java]** Remove `PropertiesUtil` from Aeron (from https://github.com/aeron-io/aeron/pull/2129[#2129]) in favor of
+using new methods from Agrona's `SystemUtil` (https://github.com/aeron-io/agrona/commit/3b4a46d69e3a21719505ccb5820ccc760e29a468).
 * **[Driver/C]** Parse the tagged flow control group min size with strtoll. (https://github.com/aeron-io/aeron/pull/2324[#2324])
-* **[Client/C]** Declare the functions that Windows-only code calls without a declaration. (https://github.com/aeron-io/aeron/pull/2322[#2322])
-* **[CI]** Add a CodeQL C/C++ scan on Windows. (https://github.com/aeron-io/aeron/pull/2312[#2312])
-* **[Driver/C]** Adds is_ats_enabled to aeron_udp_channel_transport_params_stct. (https://github.com/aeron-io/aeron/pull/2331[#2331])
-* **[Client/C]** Reject durations with an incomplete unit or trailing characters. (https://github.com/aeron-io/aeron/pull/2327[#2327])
-* **[Driver/C]** Validate the name length of a resolution entry in the driver name resolver. (https://github.com/aeron-io/aeron/pull/2333[#2333])
+* **[Client/C]** Declare the functions that Windows-only code calls without a declaration.
+(https://github.com/aeron-io/aeron/pull/2322[#2322])
+* **[Driver/C]** Adds `is_ats_enabled` to `aeron_udp_channel_transport_params_stct`.
+(https://github.com/aeron-io/aeron/pull/2331[#2331])
+* **[Client/C]** Reject durations with an incomplete unit or trailing characters.
+(https://github.com/aeron-io/aeron/pull/2327[#2327])
+* **[Driver/C]** Validate the name length of a resolution entry in the driver name resolver.
+(https://github.com/aeron-io/aeron/pull/2333[#2333])
 * **[Driver/C]** Fix wildcard port range that ends at 65535. (https://github.com/aeron-io/aeron/pull/2329[#2329])
-* **[Client/C]** Verify channel and source lengths before reading channel and source in aeron_loss_reporter_read.
+* **[Client/C]** Verify channel and source lengths before reading channel and source in `aeron_loss_reporter_read`.
 * **[Client/Java]** Verify channel and source lengths before reading channel and source in LossReportReader.
 * **[Client/Java]** Use a publication's original registration id for adding and removing destinations asynchronously as
 the synchronous versions do.
@@ -33,7 +42,7 @@ the synchronous versions do.
 (https://github.com/aeron-io/aeron/pull/2318[#2318])
 * **[Archive/C]** Record the failure reason when a persistent subscription fails because its recording stopped before
 the last observed live position, as the Java client does.(https://github.com/aeron-io/aeron/pull/2317[#2317])
-* **[Client/C++]** Align aeron_distinct_error_log with Agrona's ErrorLogReader.
+* **[Client/C{plus}{plus} Wrapper]** Align aeron_distinct_error_log with Agrona's ErrorLogReader.
 * **[Client/C]** Align aeron_distinct_error_log with Agrona's ErrorLogReader.
 * **[Client/C]** Keep the endpoint host when resolving a wildcard port in
 `aeron_subscription_try_resolve_channel_endpoint_port`, as the Java client does.
