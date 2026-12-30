@@ -85,14 +85,19 @@ static void aeron_network_publication_update_has_receivers(
     aeron_network_publication_t *publication,
     const int64_t now_ns)
 {
-    aeron_network_publication_liveness_on_idle(publication, now_ns, publication->connection_timeout_ns);
-    const bool is_live = 0 != publication->receiver_liveness_tracker.size;
-
-    bool has_receivers;
-    AERON_GET_ACQUIRE(has_receivers, publication->has_receivers);
-    if (is_live != has_receivers)
+    if ((publication->time_of_last_update_receivers_ns + AERON_NETWORK_PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS) - now_ns < 0)
     {
-        AERON_SET_RELEASE(publication->has_receivers, is_live);
+        aeron_network_publication_liveness_on_idle(publication, now_ns, publication->connection_timeout_ns);
+        const bool is_live = 0 != publication->receiver_liveness_tracker.size;
+
+        bool has_receivers;
+        AERON_GET_ACQUIRE(has_receivers, publication->has_receivers);
+        if (is_live != has_receivers)
+        {
+            AERON_SET_RELEASE(publication->has_receivers, is_live);
+        }
+
+        publication->time_of_last_update_receivers_ns = now_ns;
     }
 }
 
@@ -283,6 +288,7 @@ int aeron_network_publication_create(
     _pub->connection_timeout_ns = (int64_t)context->publication_connection_timeout_ns;
     _pub->time_of_last_data_or_heartbeat_ns = now_ns - AERON_NETWORK_PUBLICATION_HEARTBEAT_TIMEOUT_NS - 1;
     _pub->time_of_last_setup_ns = now_ns - AERON_NETWORK_PUBLICATION_SETUP_TIMEOUT_NS - 1;
+    _pub->time_of_last_update_receivers_ns = now_ns - AERON_NETWORK_PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS - 1;
     _pub->status_message_deadline_ns = params->spies_simulate_connection ?
         now_ns : now_ns + (int64_t)context->publication_connection_timeout_ns;
     _pub->is_exclusive = is_exclusive;

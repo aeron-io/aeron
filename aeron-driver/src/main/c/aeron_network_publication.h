@@ -37,6 +37,7 @@ aeron_network_publication_state_t;
 
 #define AERON_NETWORK_PUBLICATION_HEARTBEAT_TIMEOUT_NS (100 * 1000 * 1000LL)
 #define AERON_NETWORK_PUBLICATION_SETUP_TIMEOUT_NS (100 * 1000 * 1000LL)
+#define AERON_NETWORK_PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS (100 * 1000 * 1000LL)
 
 typedef struct aeron_send_channel_endpoint_stct aeron_send_channel_endpoint_t;
 typedef struct aeron_driver_conductor_stct aeron_driver_conductor_t;
@@ -105,6 +106,7 @@ typedef struct aeron_network_publication_stct
     int64_t time_of_last_data_or_heartbeat_ns;
     int64_t status_message_deadline_ns;
     int64_t time_of_last_setup_ns;
+    int64_t time_of_last_update_receivers_ns;
     uint8_t sender_fields_pad_rhs[AERON_CACHE_LINE_LENGTH];
 
     struct sockaddr_storage endpoint_address;
