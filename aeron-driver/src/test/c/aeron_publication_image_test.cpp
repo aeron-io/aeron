@@ -247,7 +247,7 @@ TEST_F(PublicationImageTest, shouldSendControlMessagesToAllDestinations)
     ASSERT_EQ(0, bindings_state_dest2->sm_count);
 
     aeron_publication_image_on_gap_detected(image, 0, 0, 1);
-    aeron_publication_image_send_pending_loss(image);
+    aeron_publication_image_process_pending_loss(image);
     ASSERT_EQ(1, bindings_state_dest1->nak_count);
 
     aeron_publication_image_initiate_rttm(image, 1000000000);
@@ -268,7 +268,7 @@ TEST_F(PublicationImageTest, shouldSendControlMessagesToAllDestinations)
     ASSERT_EQ(3, aeron_counter_get_plain(endpoint->status_messages_sent_counter));
 
     aeron_publication_image_on_gap_detected(image, 0, 0, 1);
-    aeron_publication_image_send_pending_loss(image);
+    aeron_publication_image_process_pending_loss(image);
     ASSERT_EQ(2, bindings_state_dest1->nak_count);
     ASSERT_EQ(1, bindings_state_dest2->nak_count);
     ASSERT_EQ(3, aeron_counter_get_plain(image->nak_messages_sent_counter));
@@ -425,7 +425,7 @@ TEST_F(PublicationImageTest, shouldNotSendControlMessagesToAllDestinationThatHav
     EXPECT_EQ(0, bindings_state_dest1->sm_count);
 
     aeron_publication_image_on_gap_detected(image, 0, 0, 1);
-    aeron_publication_image_send_pending_loss(image);
+    aeron_publication_image_process_pending_loss(image);
     EXPECT_EQ(0, bindings_state_dest1->nak_count);
 
     aeron_publication_image_initiate_rttm(image, t1_ns);

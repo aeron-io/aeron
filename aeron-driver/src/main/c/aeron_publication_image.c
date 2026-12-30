@@ -986,17 +986,8 @@ int aeron_publication_image_send_pending_status_message(aeron_publication_image_
 }
 
 // Called from receiver.
-int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image)
+int aeron_publication_image_process_pending_loss(aeron_publication_image_t *image)
 {
-    uint8_t is_publication_revoked;
-
-    AERON_GET_ACQUIRE(is_publication_revoked, image->log_meta_data->is_publication_revoked);
-
-    if (is_publication_revoked)
-    {
-        return 0;
-    }
-
     int work_count = 0;
 
     int64_t change_number;
@@ -1015,44 +1006,50 @@ int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image)
 
         if (change_number == begin_change_number)
         {
-            if (image->conductor_fields.is_reliable)
+            uint8_t is_publication_revoked;
+            AERON_GET_ACQUIRE(is_publication_revoked, image->log_meta_data->is_publication_revoked);
+
+            if (!is_publication_revoked)
             {
-                const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
-
-                for (size_t i = 0, len = image->connections.length; i < len; i++)
+                if (image->conductor_fields.is_reliable)
                 {
-                    aeron_publication_image_connection_t *connection = &image->connections.array[i];
+                    const int64_t now_ns = aeron_clock_cached_nano_time(image->cached_clock);
 
-                    if (aeron_publication_image_connection_is_alive(connection, now_ns))
+                    for (size_t i = 0, len = image->connections.length; i < len; i++)
                     {
-                        if (0 != aeron_receive_channel_endpoint_send_nak(
-                            image->endpoint,
-                            connection->destination,
-                            connection->control_addr,
-                            image->stream_id,
-                            image->session_id,
-                            term_id,
-                            term_offset,
-                            (int32_t)length))
+                        aeron_publication_image_connection_t *connection = &image->connections.array[i];
+
+                        if (aeron_publication_image_connection_is_alive(connection, now_ns))
                         {
-                            work_count++;
-                            aeron_counter_increment_release(image->nak_messages_sent_counter);
-                            aeron_counter_increment_release(image->rcv_naks_sent.value_addr);
+                            if (0 != aeron_receive_channel_endpoint_send_nak(
+                                image->endpoint,
+                                connection->destination,
+                                connection->control_addr,
+                                image->stream_id,
+                                image->session_id,
+                                term_id,
+                                term_offset,
+                                (int32_t)length))
+                            {
+                                work_count++;
+                                aeron_counter_increment_release(image->nak_messages_sent_counter);
+                                aeron_counter_increment_release(image->rcv_naks_sent.value_addr);
+                            }
                         }
                     }
                 }
-            }
-            else
-            {
-                const size_t index = aeron_logbuffer_index_by_term(image->initial_term_id, term_id);
-                uint8_t *buffer = image->mapped_raw_log->term_buffers[index].addr;
-
-                if (aeron_term_gap_filler_try_fill_gap(image->log_meta_data, buffer, term_id, term_offset, (int32_t)length))
+                else
                 {
-                    aeron_counter_increment_release(image->loss_gap_fills_counter);
-                }
+                    const size_t index = aeron_logbuffer_index_by_term(image->initial_term_id, term_id);
+                    uint8_t *buffer = image->mapped_raw_log->term_buffers[index].addr;
 
-                work_count++;
+                    if (aeron_term_gap_filler_try_fill_gap(image->log_meta_data, buffer, term_id, term_offset, (int32_t)length))
+                    {
+                        aeron_counter_increment_release(image->loss_gap_fills_counter);
+                    }
+
+                    work_count++;
+                }
             }
 
             image->last_loss_change_number = change_number;

@@ -214,7 +214,7 @@ int aeron_publication_image_on_rttm(
 
 int aeron_publication_image_send_pending_status_message(aeron_publication_image_t *image, int64_t now_ns);
 
-int aeron_publication_image_send_pending_loss(aeron_publication_image_t *image);
+int aeron_publication_image_process_pending_loss(aeron_publication_image_t *image);
 
 int aeron_publication_image_initiate_rttm(aeron_publication_image_t *image, int64_t now_ns);
 

@@ -150,7 +150,7 @@ static int aeron_driver_receiver_slow_tick_work(aeron_driver_receiver_t *receive
                 work_count += send_result;
             }
 
-            send_result = aeron_publication_image_send_pending_loss(image);
+            send_result = aeron_publication_image_process_pending_loss(image);
             if (send_result < 0)
             {
                 AERON_APPEND_ERR("%s", "receiver send NAK");
