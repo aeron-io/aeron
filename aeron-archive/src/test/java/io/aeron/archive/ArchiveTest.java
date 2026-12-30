@@ -1774,18 +1774,19 @@ class ArchiveTest
                 Tests.awaitRecordingCounterId(aeron.countersReader(), pub1.sessionId(), aeronArchive.archiveId());
                 Tests.awaitRecordingCounterId(aeron.countersReader(), pub2.sessionId(), aeronArchive.archiveId());
                 Objects.requireNonNull(pubAutoStop);
+
+                Tests.await("await error response from archive", () ->
+                {
+                    final String errorMessage = aeronArchive.pollForErrorResponse();
+                    return null != errorMessage && errorMessage.contains("max concurrent recordings reached at 2");
+                });
+
+                assertEquals(1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamId, true,
+                    (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
+                assertEquals(autostop ? 0 : 1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamAutoStop, true,
+                    (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
+
             }
-
-            Tests.await("await error response from archive", () ->
-            {
-                final String errorMessage = aeronArchive.pollForErrorResponse();
-                return null != errorMessage && errorMessage.contains("max concurrent recordings reached at 2");
-            });
-
-            assertEquals(1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamId, true,
-                (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
-            assertEquals(autostop ? 0 : 1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamAutoStop, true,
-                (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
         }
 
         verify(errorHandler).onError(
@@ -1849,18 +1850,18 @@ class ArchiveTest
                 Tests.awaitRecordingCounterId(aeron.countersReader(), pub1.sessionId(), aeronArchive.archiveId());
                 Tests.awaitRecordingCounterId(aeron.countersReader(), pub2.sessionId(), aeronArchive.archiveId());
                 Objects.requireNonNull(pubAutoStop);
+
+                Tests.await("await error response from archive", () ->
+                {
+                    final String errorMessage = aeronArchive.pollForErrorResponse();
+                    return null != errorMessage && errorMessage.contains("max concurrent recordings reached at 2");
+                });
+
+                assertEquals(1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamId, true,
+                    (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
+                assertEquals(autostop ? 0 : 1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamAutoStop, true,
+                    (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
             }
-
-            Tests.await("await error response from archive", () ->
-            {
-                final String errorMessage = aeronArchive.pollForErrorResponse();
-                return null != errorMessage && errorMessage.contains("max concurrent recordings reached at 2");
-            });
-
-            assertEquals(1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamId, true,
-                (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
-            assertEquals(autostop ? 0 : 1, aeronArchive.listRecordingSubscriptions(0, 1, "", streamAutoStop, true,
-                (controlSessionId, correlationId, subscriptionId, streamId1, strippedChannel) -> {}));
         }
 
         verify(errorHandler).onError(
