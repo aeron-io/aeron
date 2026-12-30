@@ -42,6 +42,31 @@ _Static_assert(
     offsetof(aeron_counters_manager_t, max_counter_id) == offsetof(aeron_counters_reader_t, max_counter_id),
     "offsetof(aeron_counters_manager_t, max_counter_id) must match offsetof(aeron_counters_reader_t, max_counter_id)");
 
+_Static_assert(
+    offsetof(aeron_counter_value_descriptor_t, registration_id) == 8,
+    "offsetof(aeron_counter_value_descriptor_t, registration_id) is wrong");
+_Static_assert(
+    offsetof(aeron_counter_value_descriptor_t, owner_id) == 16,
+    "offsetof(aeron_counter_value_descriptor_t, owner_id) is wrong");
+_Static_assert(
+    offsetof(aeron_counter_value_descriptor_t, reference_id) == 24,
+    "offsetof(aeron_counter_value_descriptor_t, reference_id) is wrong");
+_Static_assert(
+    sizeof(aeron_counter_value_descriptor_t) == 128,
+    "sizeof(aeron_counter_value_descriptor_t) is wrong");
+_Static_assert(
+    offsetof(aeron_counter_metadata_descriptor_t, free_for_reuse_deadline_ms) == 8,
+    "offsetof(aeron_counter_metadata_descriptor_t, free_for_reuse_deadline_ms) is wrong");
+_Static_assert(
+    offsetof(aeron_counter_metadata_descriptor_t, key) == 16,
+    "offsetof(aeron_counter_metadata_descriptor_t, key) is wrong");
+_Static_assert(
+    offsetof(aeron_counter_metadata_descriptor_t, label_length) == 128,
+    "offsetof(aeron_counter_metadata_descriptor_t, label_length) is wrong");
+_Static_assert(
+    sizeof(aeron_counter_metadata_descriptor_t) == 512,
+    "sizeof(aeron_counter_metadata_descriptor_t) is wrong");
+
 #define AERON_COUNTERS_MANAGER_VALIDATE_COUNTER_ID(counter_id, max_counter_id) \
 do                                                                             \
 {                                                                              \
@@ -121,7 +146,7 @@ int32_t aeron_counters_manager_allocate(
         (manager->metadata + AERON_COUNTER_METADATA_OFFSET(counter_id));
 
     metadata->type_id = type_id;
-    metadata->free_for_reuse_deadline_ms = AERON_COUNTER_NOT_FREE_TO_REUSE;
+    AERON_SET_PLAIN(metadata->free_for_reuse_deadline_ms, AERON_COUNTER_NOT_FREE_TO_REUSE);
 
     if (NULL != key && key_length > 0)
     {
@@ -184,7 +209,7 @@ int aeron_counters_manager_counter_owner_id(
     aeron_counter_value_descriptor_t *value_descriptor = (aeron_counter_value_descriptor_t *)(
         manager->values + AERON_COUNTER_OFFSET(counter_id));
 
-    value_descriptor->owner_id = owner_id;
+    AERON_SET_PLAIN(value_descriptor->owner_id, owner_id);
     return 0;
 }
 
@@ -196,7 +221,7 @@ int aeron_counters_manager_counter_reference_id(
     aeron_counter_value_descriptor_t *value_descriptor = (aeron_counter_value_descriptor_t *)(
         manager->values + AERON_COUNTER_OFFSET(counter_id));
 
-    value_descriptor->reference_id = reference_id;
+    AERON_SET_PLAIN(value_descriptor->reference_id, reference_id);
 
     return 0;
 }
@@ -269,8 +294,8 @@ int32_t aeron_counters_manager_next_counter_id(aeron_counters_manager_t *manager
                 aeron_counter_value_descriptor_t *value = (aeron_counter_value_descriptor_t *)
                     (manager->values + (counter_id * AERON_COUNTERS_MANAGER_VALUE_LENGTH));
                 AERON_SET_RELEASE(value->registration_id, AERON_COUNTER_REGISTRATION_ID_DEFAULT);
-                value->owner_id = AERON_COUNTER_OWNER_ID_DEFAULT;
-                value->reference_id = AERON_COUNTER_REFERENCE_ID_DEFAULT;
+                AERON_SET_PLAIN(value->owner_id, AERON_COUNTER_OWNER_ID_DEFAULT);
+                AERON_SET_PLAIN(value->reference_id, AERON_COUNTER_REFERENCE_ID_DEFAULT);
                 AERON_SET_RELEASE(value->counter_value, INT64_C(0));
 
                 return counter_id;
@@ -301,8 +326,9 @@ int aeron_counters_manager_free(aeron_counters_manager_t *manager, int32_t count
 
     AERON_SET_RELEASE(metadata->state, AERON_COUNTER_RECORD_RECLAIMED);
     memset(metadata->key, 0, sizeof(metadata->key));
-    metadata->free_for_reuse_deadline_ms =
-        aeron_clock_cached_epoch_time(manager->cached_clock) + manager->free_to_reuse_timeout_ms;
+    AERON_SET_PLAIN(
+        metadata->free_for_reuse_deadline_ms,
+        aeron_clock_cached_epoch_time(manager->cached_clock) + manager->free_to_reuse_timeout_ms);
 
     if ((manager->free_list_index + 1) >= (int32_t)manager->free_list_length)
     {
@@ -475,7 +501,7 @@ int aeron_counters_reader_counter_owner_id(
     aeron_counter_value_descriptor_t *value_descriptor = (aeron_counter_value_descriptor_t *)(
         counters_reader->values + AERON_COUNTER_OFFSET(counter_id));
 
-    *owner_id = value_descriptor->owner_id;
+    AERON_GET_PLAIN(*owner_id, value_descriptor->owner_id);
 
     return 0;
 }
@@ -488,7 +514,7 @@ int aeron_counters_reader_counter_reference_id(
     aeron_counter_value_descriptor_t *value_descriptor = (aeron_counter_value_descriptor_t *)(
         counters_reader->values + AERON_COUNTER_OFFSET(counter_id));
 
-    *reference_id = value_descriptor->reference_id;
+    AERON_GET_PLAIN(*reference_id, value_descriptor->reference_id);
 
     return 0;
 }
@@ -553,7 +579,7 @@ int aeron_counters_reader_free_for_reuse_deadline_ms(
     aeron_counter_metadata_descriptor_t *metadata = (aeron_counter_metadata_descriptor_t *)(
         counters_reader->metadata + AERON_COUNTER_METADATA_OFFSET(counter_id));
 
-    *deadline_ms = metadata->free_for_reuse_deadline_ms;
+    AERON_GET_PLAIN(*deadline_ms, metadata->free_for_reuse_deadline_ms);
 
     return 0;
 }

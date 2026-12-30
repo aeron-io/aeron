@@ -87,6 +87,14 @@ bool FileUtilTest::s_sparse_supported = false;
         } \
     } while (0)
 
+#define SKIP_IF_NO_64_BIT_ADDRESS_SPACE() \
+    do { \
+        if (sizeof(void *) < 8) \
+        { \
+            GTEST_SKIP() << "mapping files larger than 2GB requires a 64-bit address space"; \
+        } \
+    } while (0)
+
 TEST_F(FileUtilTest, rawLogFreeShouldUnmapAndDeleteLogFile)
 {
     SKIP_IF_NO_SPARSE_SUPPORT();
@@ -152,6 +160,7 @@ TEST_F(FileUtilTest, resolveShouldReportTruncatedPaths)
 
 TEST_F(FileUtilTest, mapNewFileShouldHandleFilesBiggerThan2GB)
 {
+    SKIP_IF_NO_64_BIT_ADDRESS_SPACE();
     SKIP_IF_NO_SPARSE_SUPPORT();
     aeron_mapped_file_t mapped_file = {};
     const char *file = "test_map_new_file_big_size.log";
@@ -173,6 +182,7 @@ TEST_F(FileUtilTest, mapNewFileShouldHandleFilesBiggerThan2GB)
 
 TEST_F(FileUtilTest, mapExistingFileShouldHandleFilesBiggerThan2GB)
 {
+    SKIP_IF_NO_64_BIT_ADDRESS_SPACE();
     SKIP_IF_NO_SPARSE_SUPPORT();
     aeron_mapped_file_t mapped_file = {};
     const char *file = "test_map_existing_file_big_size.log";
@@ -197,6 +207,7 @@ TEST_F(FileUtilTest, mapExistingFileShouldHandleFilesBiggerThan2GB)
 
 TEST_F(FileUtilTest, rawLogMapShouldHandleMaxTermBufferLengthAndMaxPageSize)
 {
+    SKIP_IF_NO_64_BIT_ADDRESS_SPACE();
     SKIP_IF_NO_SPARSE_SUPPORT();
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_raw_log_map_new_file_max_buffer_length.log";
@@ -222,8 +233,23 @@ TEST_F(FileUtilTest, rawLogMapShouldHandleMaxTermBufferLengthAndMaxPageSize)
     EXPECT_EQ((int64_t)-1, aeron_file_length(file));
 }
 
+#if SIZE_MAX < UINT64_MAX
+TEST_F(FileUtilTest, rawLogMapShouldRejectLogLengthExceedingAddressSpace)
+{
+    aeron_mapped_raw_log_t mapped_raw_log = {};
+    const char *file = "test_raw_log_map_exceeds_address_space.log";
+
+    EXPECT_EQ(-1, aeron_raw_log_map(
+        &mapped_raw_log, file, true, AERON_LOGBUFFER_TERM_MAX_LENGTH, AERON_PAGE_MAX_SIZE));
+    EXPECT_EQ(EFBIG, aeron_errcode());
+    EXPECT_EQ(nullptr, mapped_raw_log.mapped_file.addr);
+    EXPECT_EQ((int64_t)-1, aeron_file_length(file));
+}
+#endif
+
 TEST_F(FileUtilTest, rawLogMapExistingShouldHandleMaxTermBufferLength)
 {
+    SKIP_IF_NO_64_BIT_ADDRESS_SPACE();
     SKIP_IF_NO_SPARSE_SUPPORT();
     aeron_mapped_raw_log_t mapped_raw_log = {};
     const char *file = "test_raw_log_map_existing_file_max_buffer_length.log";

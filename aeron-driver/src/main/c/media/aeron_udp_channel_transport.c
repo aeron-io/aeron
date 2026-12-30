@@ -949,7 +949,7 @@ int aeron_udp_channel_transport_bind_addr_and_port(
 
     if (getsockname(transport->recv_fd, (struct sockaddr *)&addr, &addr_len) < 0)
     {
-        AERON_SET_ERR(errno, "Failed to get socket name for fd: %d", transport->fd);
+        AERON_SET_ERR(errno, "Failed to get socket name for fd: %" PRId64, (int64_t)transport->fd);
         return -1;
     }
 

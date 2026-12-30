@@ -29,6 +29,18 @@
 #include "util/aeron_error.h"
 #include "aeron_cnc_file_descriptor.h"
 
+_Static_assert(
+    offsetof(aeron_cnc_metadata_t, client_liveness_timeout) == 24,
+    "offsetof(aeron_cnc_metadata_t, client_liveness_timeout) is wrong");
+_Static_assert(
+    offsetof(aeron_cnc_metadata_t, start_timestamp) == 32,
+    "offsetof(aeron_cnc_metadata_t, start_timestamp) is wrong");
+_Static_assert(offsetof(aeron_cnc_metadata_t, pid) == 40, "offsetof(aeron_cnc_metadata_t, pid) is wrong");
+_Static_assert(
+    offsetof(aeron_cnc_metadata_t, file_page_size) == 48,
+    "offsetof(aeron_cnc_metadata_t, file_page_size) is wrong");
+_Static_assert(sizeof(aeron_cnc_metadata_t) == 52, "sizeof(aeron_cnc_metadata_t) is wrong");
+
 int32_t aeron_cnc_version_volatile(aeron_cnc_metadata_t *metadata)
 {
     int32_t cnc_version;

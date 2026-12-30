@@ -18,6 +18,20 @@
 #include "reports/aeron_loss_reporter.h"
 #include "util/aeron_fileutil.h"
 
+_Static_assert(
+    offsetof(aeron_loss_reporter_entry_t, total_bytes_lost) == 8,
+    "offsetof(aeron_loss_reporter_entry_t, total_bytes_lost) is wrong");
+_Static_assert(
+    offsetof(aeron_loss_reporter_entry_t, first_observation_timestamp) == 16,
+    "offsetof(aeron_loss_reporter_entry_t, first_observation_timestamp) is wrong");
+_Static_assert(
+    offsetof(aeron_loss_reporter_entry_t, last_observation_timestamp) == 24,
+    "offsetof(aeron_loss_reporter_entry_t, last_observation_timestamp) is wrong");
+_Static_assert(
+    offsetof(aeron_loss_reporter_entry_t, session_id) == 32,
+    "offsetof(aeron_loss_reporter_entry_t, session_id) is wrong");
+_Static_assert(sizeof(aeron_loss_reporter_entry_t) == 40, "sizeof(aeron_loss_reporter_entry_t) is wrong");
+
 int aeron_loss_reporter_init(aeron_loss_reporter_t *reporter, uint8_t *buffer, size_t length)
 {
     reporter->buffer = buffer;

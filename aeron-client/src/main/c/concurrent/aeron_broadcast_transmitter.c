@@ -21,6 +21,14 @@
 #include "concurrent/aeron_atomic.h"
 #include "util/aeron_error.h"
 
+_Static_assert(
+    offsetof(aeron_broadcast_descriptor_t, tail_counter) == 8,
+    "offsetof(aeron_broadcast_descriptor_t, tail_counter) is wrong");
+_Static_assert(
+    offsetof(aeron_broadcast_descriptor_t, latest_counter) == 16,
+    "offsetof(aeron_broadcast_descriptor_t, latest_counter) is wrong");
+_Static_assert(sizeof(aeron_broadcast_descriptor_t) == 128, "sizeof(aeron_broadcast_descriptor_t) is wrong");
+
 int aeron_broadcast_transmitter_init(aeron_broadcast_transmitter_t *transmitter, void *buffer, size_t length)
 {
     const size_t capacity = length - AERON_BROADCAST_BUFFER_TRAILER_LENGTH;

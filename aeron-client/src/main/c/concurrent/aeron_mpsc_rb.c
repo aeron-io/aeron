@@ -19,6 +19,21 @@
 #include "aeron_mpsc_rb.h"
 #include "util/aeron_error.h"
 
+_Static_assert(
+    offsetof(aeron_rb_descriptor_t, tail_position) == 128, "offsetof(aeron_rb_descriptor_t, tail_position) is wrong");
+_Static_assert(
+    offsetof(aeron_rb_descriptor_t, head_cache_position) == 256,
+    "offsetof(aeron_rb_descriptor_t, head_cache_position) is wrong");
+_Static_assert(
+    offsetof(aeron_rb_descriptor_t, head_position) == 384, "offsetof(aeron_rb_descriptor_t, head_position) is wrong");
+_Static_assert(
+    offsetof(aeron_rb_descriptor_t, correlation_counter) == 512,
+    "offsetof(aeron_rb_descriptor_t, correlation_counter) is wrong");
+_Static_assert(
+    offsetof(aeron_rb_descriptor_t, consumer_heartbeat) == 640,
+    "offsetof(aeron_rb_descriptor_t, consumer_heartbeat) is wrong");
+_Static_assert(sizeof(aeron_rb_descriptor_t) == 768, "sizeof(aeron_rb_descriptor_t) is wrong");
+
 int aeron_mpsc_rb_init(aeron_mpsc_rb_t *ring_buffer, void *buffer, size_t length)
 {
     const size_t capacity = length - AERON_RB_TRAILER_LENGTH;

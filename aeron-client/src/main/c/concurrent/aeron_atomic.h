@@ -76,4 +76,28 @@ while (false)
     #error Unsupported compiler!
 #endif
 
+/*
+ * Unordered access to a value that other threads or processes may access concurrently. 64-bit values must not tear,
+ * which plain accesses already guarantee on 64-bit CPUs; 32-bit CPUs override these.
+ */
+#if !defined(AERON_GET_PLAIN)
+#define AERON_GET_PLAIN(dst, src) \
+do \
+{ \
+    dst = src; \
+} \
+while (false) \
+
+#endif
+
+#if !defined(AERON_SET_PLAIN)
+#define AERON_SET_PLAIN(dst, src) \
+do \
+{ \
+    dst = src; \
+} \
+while (false) \
+
+#endif
+
 #endif //AERON_ATOMIC_H

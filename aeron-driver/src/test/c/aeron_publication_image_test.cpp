@@ -194,7 +194,7 @@ TEST_F(PublicationImageTest, shouldAddAndRemoveDestination)
 TEST_F(PublicationImageTest, shouldSendControlMessagesToAllDestinations)
 {
     struct sockaddr_storage addr = {}; // Don't really care what value this is.
-    uint8_t data[128];
+    uint8_t data[128] = {};
     auto *message = reinterpret_cast<aeron_data_header_t *>(data);
     const char *uri_1 = "aeron:udp?endpoint=localhost:9090";
     const char *uri_2 = "aeron:udp?endpoint=localhost:9091";
@@ -280,7 +280,7 @@ TEST_F(PublicationImageTest, shouldSendControlMessagesToAllDestinations)
 TEST_F(PublicationImageTest, shouldHandleEosAcrossDestinations)
 {
     struct sockaddr_storage addr = {}; // Don't really care what value this is.
-    uint8_t data[128];
+    uint8_t data[128] = {};
     memset(data, 0, sizeof(data));
 
     auto *heartbeat = reinterpret_cast<aeron_data_header_t *>(data);
@@ -351,7 +351,7 @@ TEST_F(PublicationImageTest, shouldHandleEosAcrossDestinations)
 TEST_F(PublicationImageTest, shouldNotSendControlMessagesToAllDestinationThatHaveNotBeenActive)
 {
     struct sockaddr_storage addr = {}; // Don't really care what value this is.
-    uint8_t data[128];
+    uint8_t data[128] = {};
     auto *message = reinterpret_cast<aeron_data_header_t *>(data);
     const char *uri_1 = "aeron:udp?endpoint=localhost:9090";
     const char *uri_2 = "aeron:udp?endpoint=localhost:9091";
@@ -435,7 +435,7 @@ TEST_F(PublicationImageTest, shouldNotSendControlMessagesToAllDestinationThatHav
 TEST_F(PublicationImageTest, shouldTrackActiveTransportAccountBasedOnFrames)
 {
     struct sockaddr_storage addr = {}; // Don't really care what value this is.
-    uint8_t data[128];
+    uint8_t data[128] = {};
     auto *message = reinterpret_cast<aeron_data_header_t *>(data);
     const char *uri_1 = "aeron:udp?endpoint=localhost:9090";
     const char *uri_2 = "aeron:udp?endpoint=localhost:9091";
@@ -513,7 +513,7 @@ TEST_F(PublicationImageTest, shouldTrackActiveTransportAccountBasedOnFrames)
 TEST_F(PublicationImageTest, shouldTrackUnderRunningTransportsWithLastSmAndReceiverWindowLength)
 {
     struct sockaddr_storage addr = {}; // Don't really care what value this is.
-    uint8_t data[128];
+    uint8_t data[128] = {};
     auto *message = reinterpret_cast<aeron_data_header_t *>(data);
     const char *uri_1 = "aeron:udp?endpoint=localhost:9090";
     const char *uri_2 = "aeron:udp?endpoint=localhost:9091";
@@ -902,13 +902,13 @@ TEST_P(TermOffsetValidationTest, shouldRejectPacketIfFirstFrameHasWrongTermOffse
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = GetParam();
@@ -961,13 +961,13 @@ TEST_F(PublicationImageTest, shouldRejectPacketIfItContainsTrailingBytes)
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 0;
@@ -1023,13 +1023,13 @@ TEST_P(FrameTypeValidationTest, shouldRejectPacketWithFramesHavingWrongFrameType
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 128;
@@ -1058,13 +1058,13 @@ TEST_F(PublicationImageTest, shouldRejectPacketIfFrameOffsetIsIncorrect)
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 128;
@@ -1112,13 +1112,13 @@ TEST_P(FrameLengthValidationTest, shouldRejectPacketIfFrameLengthIsLessThan32Byt
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 128;
@@ -1147,13 +1147,13 @@ TEST_F(PublicationImageTest, shouldRejectPacketIfFrameDoesNotFitIntoThePacket)
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 128;
@@ -1182,13 +1182,13 @@ TEST_F(PublicationImageTest, shouldRejectPacketIfFrameLengthPlussOffsetExceedsTe
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t invalid_packets = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.invalidation_reason = nullptr;
     image.term_length_mask = (64 * 1024) - 1;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = image.term_length_mask + 1 - 96;
@@ -1219,7 +1219,7 @@ TEST_F(PublicationImageTest, shouldAllowTrailingPaddingFrameToExceedPacketLength
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1232,7 +1232,7 @@ TEST_F(PublicationImageTest, shouldAllowTrailingPaddingFrameToExceedPacketLength
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     int32_t term_id = 1;
     int32_t term_offset = 0;
@@ -1266,7 +1266,7 @@ TEST_F(PublicationImageTest, shouldAllowHeartBeats)
     int64_t flow_control_over_runs = 0;
     int64_t heartbeats_received = 0;
     int64_t rcv_hwm_position = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1285,7 +1285,7 @@ TEST_F(PublicationImageTest, shouldAllowHeartBeats)
     image.connections.array = nullptr;
     image.is_end_of_stream = false;
     image.rcv_hwm_position.value_addr = &rcv_hwm_position;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.has_control_addr = false;
 
     int32_t term_id = 5;
@@ -1323,7 +1323,7 @@ TEST_F(PublicationImageTest, shouldAssignPacketTimestamps)
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1336,7 +1336,7 @@ TEST_F(PublicationImageTest, shouldAssignPacketTimestamps)
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP | AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_RCV_TIMESTAMP;
     aeron_receive_channel_endpoint_t endpoint;
     aeron_udp_channel_t udp_channel;
@@ -1411,7 +1411,7 @@ TEST_F(PublicationImageTest, shouldNotAssignRcvTimestampIfNotEnabled)
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1424,7 +1424,7 @@ TEST_F(PublicationImageTest, shouldNotAssignRcvTimestampIfNotEnabled)
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP;
     aeron_receive_channel_endpoint_t endpoint;
     aeron_udp_channel_t udp_channel;
@@ -1496,7 +1496,7 @@ TEST_F(PublicationImageTest, shouldNotAssignMediaTimestampIfNotEnabled)
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1509,7 +1509,7 @@ TEST_F(PublicationImageTest, shouldNotAssignMediaTimestampIfNotEnabled)
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_RCV_TIMESTAMP;
     aeron_receive_channel_endpoint_t endpoint;
     aeron_udp_channel_t udp_channel;
@@ -1582,7 +1582,7 @@ TEST_F(PublicationImageTest, shouldNotSetTimestampsIfEndpointIsNull)
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1595,7 +1595,7 @@ TEST_F(PublicationImageTest, shouldNotSetTimestampsIfEndpointIsNull)
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP | AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_RCV_TIMESTAMP;
     image.endpoint = nullptr;
 
@@ -1664,7 +1664,7 @@ TEST_F(PublicationImageTest, shouldNotSetTimestampsIfTimestampOffsetDoNotFitTheF
     memset(&data, 0, sizeof(data));
     int64_t invalid_packets = 0;
     int64_t flow_control_over_runs = 0;
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     image.invalid_packets_counter = &invalid_packets;
     image.flow_control_over_runs_counter= &flow_control_over_runs;
@@ -1677,7 +1677,7 @@ TEST_F(PublicationImageTest, shouldNotSetTimestampsIfTimestampOffsetDoNotFitTheF
     aeron_clock_cache_t clock;
     clock.cached_nano_time = 1;
     image.cached_clock = &clock;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
     destination.transport.timestamp_flags = AERON_UDP_CHANNEL_TRANSPORT_MEDIA_RCV_TIMESTAMP | AERON_UDP_CHANNEL_TRANSPORT_CHANNEL_RCV_TIMESTAMP;
     aeron_receive_channel_endpoint_t endpoint;
     aeron_udp_channel_t udp_channel;
@@ -1734,7 +1734,7 @@ TEST_F(PublicationImageTest, shouldUseRawPacketLengthWhenPerformingOverflowCheck
     sockaddr_storage addr;
     uint8_t data[128];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t overRuns = 0;
     int64_t underRuns = 0;
@@ -1753,7 +1753,7 @@ TEST_F(PublicationImageTest, shouldUseRawPacketLengthWhenPerformingOverflowCheck
         term_id, 0, image.position_bits_to_shift, image.initial_term_id);
     image.last_overrun_threshold = initial_position + (term_length >> 1);
     image.last_sm_position = initial_position + term_length;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     auto *frame1 = reinterpret_cast<aeron_data_header_t *>(&data[0]);
     frame1->frame_header.frame_length = 64;
@@ -1781,7 +1781,7 @@ TEST_F(PublicationImageTest, shouldUsePacketPositionWhenPerformingOverflowChecks
     sockaddr_storage addr;
     uint8_t data[32];
     memset(&data, 0, sizeof(data));
-    aeron_publication_image_t image;
+    aeron_publication_image_t image = {};
     image.initial_term_id = 0;
     int64_t overRuns = 0;
     int64_t underRuns = 0;
@@ -1800,7 +1800,7 @@ TEST_F(PublicationImageTest, shouldUsePacketPositionWhenPerformingOverflowChecks
         term_id, 0, image.position_bits_to_shift, image.initial_term_id);
     image.last_overrun_threshold = initial_position + (term_length >> 1);
     image.last_sm_position = INT64_MAX;
-    aeron_receive_destination_t destination;
+    aeron_receive_destination_t destination = {};
 
     auto *frame1 = reinterpret_cast<aeron_data_header_t *>(&data[0]);
     frame1->frame_header.frame_length = 0;

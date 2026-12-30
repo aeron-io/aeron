@@ -169,7 +169,9 @@ inline void aeron_counter_set_release(volatile int64_t *addr, int64_t value)
 
 inline int64_t aeron_counter_get_plain(volatile int64_t *addr)
 {
-    return *addr;
+    int64_t value;
+    AERON_GET_PLAIN(value, *addr);
+    return value;
 }
 
 inline int64_t aeron_counter_get_acquire(volatile int64_t *addr)
@@ -196,7 +198,7 @@ inline int64_t aeron_counter_increment_release(volatile int64_t *addr)
 inline int64_t aeron_counter_increment_plain(volatile int64_t *addr)
 {
     int64_t current_value = *addr;
-    *addr = current_value + 1;
+    AERON_SET_PLAIN(*addr, current_value + 1);
     return current_value;
 }
 
@@ -217,7 +219,7 @@ inline int64_t aeron_counter_get_and_add_release(volatile int64_t *addr, int64_t
 inline int64_t aeron_counter_get_and_add_plain(volatile int64_t *addr, int64_t value)
 {
     int64_t current = *addr;
-    *addr = current + value;
+    AERON_SET_PLAIN(*addr, current + value);
     return current;
 }
 
@@ -240,7 +242,7 @@ inline bool aeron_counter_propose_max_plain(volatile int64_t *addr, int64_t prop
 
     if (*addr < proposed_value)
     {
-        *addr = proposed_value;
+        AERON_SET_PLAIN(*addr, proposed_value);
         updated = true;
     }
 

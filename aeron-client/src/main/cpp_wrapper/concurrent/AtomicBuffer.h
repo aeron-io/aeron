@@ -210,13 +210,21 @@ public:
     inline COND_MOCK_VIRTUAL void putInt64(util::index_t offset, std::int64_t v)
     {
         boundsCheck(offset, sizeof(std::int64_t));
+#if defined(AERON_CPU_X86)
+        atomic::x86Store64(reinterpret_cast<volatile std::int64_t *>(m_buffer + offset), v);
+#else
         *reinterpret_cast<std::int64_t *>(m_buffer + offset) = v;
+#endif
     }
 
     inline COND_MOCK_VIRTUAL std::int64_t getInt64(util::index_t offset) const
     {
         boundsCheck(offset, sizeof(std::int64_t));
+#if defined(AERON_CPU_X86)
+        return atomic::x86Load64(reinterpret_cast<volatile std::int64_t *>(m_buffer + offset));
+#else
         return *reinterpret_cast<std::int64_t *>(m_buffer + offset);
+#endif
     }
 
     inline COND_MOCK_VIRTUAL void putInt32(util::index_t offset, std::int32_t v)

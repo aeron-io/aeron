@@ -27,6 +27,14 @@
 #include "aeron_alloc.h"
 #include "aeron_distinct_error_log.h"
 
+_Static_assert(
+    offsetof(aeron_error_log_entry_t, last_observation_timestamp) == 8,
+    "offsetof(aeron_error_log_entry_t, last_observation_timestamp) is wrong");
+_Static_assert(
+    offsetof(aeron_error_log_entry_t, first_observation_timestamp) == 16,
+    "offsetof(aeron_error_log_entry_t, first_observation_timestamp) is wrong");
+_Static_assert(sizeof(aeron_error_log_entry_t) == 24, "sizeof(aeron_error_log_entry_t) is wrong");
+
 int aeron_distinct_error_log_init(
     aeron_distinct_error_log_t *log, uint8_t *buffer, size_t buffer_size, aeron_clock_func_t clock)
 {

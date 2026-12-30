@@ -150,7 +150,7 @@ int aeron_uri_get_publication_window_length_param(aeron_uri_params_t *uri_params
                 AERON_URI_PUBLICATION_WINDOW_KEY,
                 value,
                 AERON_URI_MTU_LENGTH_KEY,
-                params->mtu_length);
+                (uint64_t)params->mtu_length);
             return -1;
         }
 
@@ -162,7 +162,7 @@ int aeron_uri_get_publication_window_length_param(aeron_uri_params_t *uri_params
                 AERON_URI_PUBLICATION_WINDOW_KEY,
                 value,
                 AERON_URI_TERM_LENGTH_KEY,
-                params->term_length);
+                (uint64_t)params->term_length);
             return -1;
         }
 
@@ -463,7 +463,7 @@ int aeron_diver_uri_publication_params(
                 AERON_URI_TERM_OFFSET_KEY,
                 term_offset,
                 AERON_URI_TERM_LENGTH_KEY,
-                params->term_length);
+                (uint64_t)params->term_length);
             return -1;
         }
 
@@ -726,7 +726,7 @@ static int aeron_publication_params_validate_mtu(size_t socket_sndbuf, size_t mt
         AERON_SET_ERR(
             EINVAL,
             "MTU greater than SO_SNDBUF for %s: mtu=%" PRIu64 " so-sndbuf=%" PRIu64,
-            name, mtu_length, socket_sndbuf);
+            name, (uint64_t)mtu_length, (uint64_t)socket_sndbuf);
         return -1;
     }
     else

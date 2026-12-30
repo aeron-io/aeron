@@ -63,26 +63,24 @@ while (false) \
 #undef AERON_GET_ACQUIRE
 #undef AERON_SET_RELEASE
 
-#define AERON_GET_ACQUIRE(dst, src) \
+#define AERON_GET_PLAIN(dst, src) \
 do \
 { \
     if (sizeof(src) == sizeof(int64_t)) \
     { \
-        long long aeron_get_acquire_value_ = AERON_X86_LOAD_INT64((const volatile long long *)&(src)); \
-        memcpy((void *)&(dst), &aeron_get_acquire_value_, sizeof(dst)); \
+        long long aeron_get_plain_value_ = AERON_X86_LOAD_INT64((const volatile long long *)&(src)); \
+        memcpy((void *)&(dst), &aeron_get_plain_value_, sizeof(dst)); \
     } \
     else \
     { \
         dst = src; \
     } \
-    AERON_MEMORY_BARRIER(); \
 } \
 while (false) \
 
-#define AERON_SET_RELEASE(dst, src) \
+#define AERON_SET_PLAIN(dst, src) \
 do \
 { \
-    AERON_MEMORY_BARRIER(); \
     if (sizeof(dst) == sizeof(int64_t)) \
     { \
         AERON_X86_STORE_INT64((volatile long long *)&(dst), (long long)(src)); \
@@ -91,6 +89,22 @@ do \
     { \
         dst = src; \
     } \
+} \
+while (false) \
+
+#define AERON_GET_ACQUIRE(dst, src) \
+do \
+{ \
+    AERON_GET_PLAIN(dst, src); \
+    AERON_MEMORY_BARRIER(); \
+} \
+while (false) \
+
+#define AERON_SET_RELEASE(dst, src) \
+do \
+{ \
+    AERON_MEMORY_BARRIER(); \
+    AERON_SET_PLAIN(dst, src); \
 } \
 while (false) \
 

@@ -462,7 +462,7 @@ int aeron_driver_validate_sufficient_socket_buffer_lengths(aeron_driver_t *drive
             "MTU greater than socket SO_SNDBUF, adjust %s to match MTU: mtuLength=%" PRIu64 ", SO_SNDBUF=%" PRIu64 "\n",
             AERON_SOCKET_SO_SNDBUF_ENV_VAR,
             (uint64_t)driver->context->mtu_length,
-            max_sndbuf);
+            (uint64_t)max_sndbuf);
         goto cleanup;
     }
 
@@ -473,7 +473,7 @@ int aeron_driver_validate_sufficient_socket_buffer_lengths(aeron_driver_t *drive
             "Window length greater than socket SO_RCVBUF, increase %s to match window: windowLength=%" PRIu64 ", SO_RCVBUF=%" PRIu64 "\n",
             AERON_RCV_INITIAL_WINDOW_LENGTH_ENV_VAR,
             (uint64_t)driver->context->initial_window_length,
-            max_rcvbuf);
+            (uint64_t)max_rcvbuf);
         goto cleanup;
     }
 
@@ -498,7 +498,7 @@ int aeron_driver_validate_page_size(aeron_driver_t *driver)
         AERON_SET_ERR(
             EINVAL,
             "Page size not a power of 2: page size=%" PRIu64,
-            driver->context->file_page_size);
+            (uint64_t)driver->context->file_page_size);
         return -1;
     }
 

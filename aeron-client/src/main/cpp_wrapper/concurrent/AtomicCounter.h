@@ -18,6 +18,8 @@
 
 #include <cstdint>
 
+#include "concurrent/Atomic64.h"
+
 extern "C"
 {
 #include "aeronc.h"
@@ -73,7 +75,11 @@ public:
 
     inline void setWeak(std::int64_t value)
     {
+#if defined(AERON_CPU_X86)
+        atomic::x86Store64(m_ptr, value);
+#else
         *m_ptr = value;
+#endif
     }
 
     inline std::int64_t getAndAdd(std::int64_t value)
@@ -106,7 +112,11 @@ public:
 
     inline std::int64_t getWeak() const
     {
+#if defined(AERON_CPU_X86)
+        return atomic::x86Load64(m_ptr);
+#else
         return *m_ptr;
+#endif
     }
 
 protected:
