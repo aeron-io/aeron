@@ -26,6 +26,7 @@ import org.agrona.concurrent.status.AtomicLongPosition;
 import org.agrona.concurrent.status.Position;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
@@ -43,9 +44,11 @@ class UntetheredSubscriptionTest
 
     private final RawLog rawLog = TestLogFactory.newLogBuffers(TERM_BUFFER_LENGTH);
     private final AtomicLongPosition publisherLimit = new AtomicLongPosition();
+    private final Position publisherPos = Mockito.mock(Position.class);
     private final MediaDriver.Context ctx = new MediaDriver.Context()
         .cachedNanoClock(new CachedNanoClock())
-        .systemCounters(mock(SystemCounters.class));
+        .systemCounters(mock(SystemCounters.class))
+        .publicationPositionUpdateIntervalNs(5001);
     private final DriverConductor conductor = mock(DriverConductor.class);
 
     private IpcPublication ipcPublication;
@@ -65,7 +68,7 @@ class UntetheredSubscriptionTest
             TAG_ID,
             SESSION_ID,
             STREAM_ID,
-            mock(Position.class),
+            publisherPos,
             publisherLimit,
             rawLog,
             true,
@@ -85,7 +88,7 @@ class UntetheredSubscriptionTest
         ipcPublication.addSubscriber(tetheredLink, tetheredPosition, ctx.cachedNanoClock().nanoTime());
         ipcPublication.addSubscriber(untetheredLink, untetheredPosition, ctx.cachedNanoClock().nanoTime());
 
-        ipcPublication.updatePublisherPositionAndLimit();
+        ipcPublication.updatePublisherPositionAndLimit(1);
 
         final long timeNs = TIME_NS + 1;
         ipcPublication.onTimeEvent(timeNs, 0, conductor);
@@ -95,12 +98,12 @@ class UntetheredSubscriptionTest
         ipcPublication.onTimeEvent(windowLimitTimeoutNs, 0, conductor);
         verify(conductor, times(1)).notifyUnavailableImageLink(REGISTRATION_ID, untetheredLink);
 
-        ipcPublication.updatePublisherPositionAndLimit();
+        ipcPublication.updatePublisherPositionAndLimit(2);
         assertEquals(TERM_WINDOW_LENGTH, publisherLimit.get());
 
         final long afterLingerTimeoutNs = windowLimitTimeoutNs + params.untetheredLingerTimeoutNs;
         ipcPublication.onTimeEvent(afterLingerTimeoutNs, 0, conductor);
-        ipcPublication.updatePublisherPositionAndLimit();
+        ipcPublication.updatePublisherPositionAndLimit(3);
         assertEquals(tetheredPosition.get() + TERM_WINDOW_LENGTH, publisherLimit.get());
 
         final long afterRestingTimeoutNs = afterLingerTimeoutNs + ctx.untetheredRestingTimeoutNs();
@@ -114,6 +117,17 @@ class UntetheredSubscriptionTest
             eq(tetheredPosition.get()),
             eq(rawLog.fileName()),
             eq(CommonContext.IPC_CHANNEL));
+    }
+
+    @Test
+    void shouldOnlyUpdatePubPosWhenInternalExpires()
+    {
+        ipcPublication.updatePublisherPositionAndLimit(TIME_NS);
+        ipcPublication.updatePublisherPositionAndLimit(TIME_NS + ctx.publicationPositionUpdateIntervalNs());
+        ipcPublication.updatePublisherPositionAndLimit(TIME_NS + ctx.publicationPositionUpdateIntervalNs() + 1);
+        ipcPublication.updatePublisherPositionAndLimit(TIME_NS + ctx.publicationPositionUpdateIntervalNs() * 2);
+
+        verify(publisherPos, times(2)).setRelease(anyLong());
     }
 
     IpcSubscriptionLink newLink(final boolean isTether)

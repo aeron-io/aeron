@@ -135,7 +135,7 @@ class IpcPublicationTest
     @Test
     void shouldKeepPublisherLimitZeroOnNoSubscriptionUpdate()
     {
-        ipcPublication.updatePublisherPositionAndLimit();
+        ipcPublication.updatePublisherPositionAndLimit(1000);
         assertThat(publisherLimit.get(), is(0L));
     }
 

@@ -1309,6 +1309,22 @@ public final class Configuration
         "aeron.driver.native.resource.agent.cpu.affinity";
 
     /**
+     * Property name that defines the frequency of `pub-pos` updates.
+     *
+     * @since 1.55.0
+     */
+    @Config(defaultType = DefaultType.LONG, defaultLong = 100_000_000L)
+    public static final String PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME =
+        "aeron.driver.publication.position.update.interval";
+
+    /**
+     * Default interval for `pub-pos` updates.
+     *
+     * @since 1.55.0
+     */
+    public static final long PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS = TimeUnit.MILLISECONDS.toNanos(100);
+
+    /**
      * CPU the conductor thread is pinned to.
      *
      * @return CPU, or cpuset index, or {@link ThreadAffinity#NO_AFFINITY}.
@@ -2775,6 +2791,7 @@ public final class Configuration
     /**
      * {@return Ratio of receiving data to slow work (e.g. draining command queue, sending pending status messages etc.) in the
      * {@link Receiver}}.
+     *
      * @see #RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME
      * @since 1.54.0
      */
@@ -2786,6 +2803,7 @@ public final class Configuration
     /**
      * {@return Ratio of receiving data to slow work (e.g. draining command queue, sending pending status messages etc.) in the
      * {@link Receiver}}.
+     *
      * @param properties to read the configuration from.
      * @see #RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME
      */

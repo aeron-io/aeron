@@ -110,6 +110,8 @@ import static io.aeron.driver.Configuration.ERROR_BUFFER_LENGTH_DEFAULT;
 import static io.aeron.driver.Configuration.LOSS_REPORT_BUFFER_LENGTH_DEFAULT;
 import static io.aeron.driver.Configuration.NAK_UNICAST_DELAY_MIN_VALUE_NS;
 import static io.aeron.driver.Configuration.NATIVE_RESOURCE_AGENT_CPU_AFFINITY_PROP_NAME;
+import static io.aeron.driver.Configuration.PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS;
+import static io.aeron.driver.Configuration.PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME;
 import static io.aeron.driver.Configuration.RECEIVER_CPU_AFFINITY_PROP_NAME;
 import static io.aeron.driver.Configuration.SENDER_CPU_AFFINITY_PROP_NAME;
 import static io.aeron.driver.Configuration.TO_CLIENTS_BUFFER_LENGTH_DEFAULT;
@@ -610,6 +612,7 @@ public final class MediaDriver implements AutoCloseable
         private long senderCycleThresholdNs;
         private long receiverCycleThresholdNs;
         private long nameResolverThresholdNs;
+        private long publicationPositionUpdateIntervalNs;
 
         private int conductorBufferLength;
         private int toClientsBufferLength;
@@ -841,6 +844,11 @@ public final class MediaDriver implements AutoCloseable
             senderCpuAffinity = Configuration.senderCpuAffinity(properties);
             receiverCpuAffinity = Configuration.receiverCpuAffinity(properties);
             nativeResourceAgentCpuAffinity = Configuration.nativeResourceAgentCpuAffinity(properties);
+
+            publicationPositionUpdateIntervalNs = SystemUtil.getDurationInNanos(
+                properties,
+                PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME,
+                PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS);
         }
 
         /**
@@ -4346,6 +4354,36 @@ public final class MediaDriver implements AutoCloseable
         public CountedErrorHandler countedErrorHandler()
         {
             return countedErrorHandler;
+        }
+
+
+        /**
+         * Get the interval for {@code pub-pos} updates by the Media Driver.
+         *
+         * @return interval in ns.
+         * @see Configuration#PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME
+         * @see Configuration#PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS
+         * @since 1.55.0
+         */
+        @Config
+        public long publicationPositionUpdateIntervalNs()
+        {
+            return publicationPositionUpdateIntervalNs;
+        }
+
+        /**
+         * Set the interval for {@code pub-pos} updates by the Media Driver.
+         *
+         * @param publicationPositionUpdateIntervalNs {@code pub-pos} update interval.
+         * @return this for fluent API.
+         * @see Configuration#PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME
+         * @see Configuration#PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS
+         * @since 1.55.0
+         */
+        public Context publicationPositionUpdateIntervalNs(final long publicationPositionUpdateIntervalNs)
+        {
+            this.publicationPositionUpdateIntervalNs = publicationPositionUpdateIntervalNs;
+            return this;
         }
 
         OneToOneConcurrentArrayQueue<Runnable> receiverCommandQueue()

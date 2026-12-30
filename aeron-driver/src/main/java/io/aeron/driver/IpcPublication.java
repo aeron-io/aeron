@@ -61,6 +61,7 @@ public final class IpcPublication implements DriverManagedResource, Subscribable
     private final long untetheredLingerTimeoutNs;
     private final long untetheredRestingTimeoutNs;
     private final long imageLivenessTimeoutNs;
+    private final long pubPosUpdateIntervalNs;
     private final long responseCorrelationId;
     private final String channel;
     private final int sessionId;
@@ -77,6 +78,7 @@ public final class IpcPublication implements DriverManagedResource, Subscribable
     private long consumerPosition;
     private long lastConsumerPosition;
     private long timeOfLastConsumerPositionUpdateNs;
+    private long pubPosUpdateDeadlineNs;
     private long cleanPosition;
     private int refCount = 0;
     private boolean reachedEndOfLife = false;
@@ -145,7 +147,11 @@ public final class IpcPublication implements DriverManagedResource, Subscribable
         consumerPosition = producerPosition();
         lastConsumerPosition = consumerPosition;
         cleanPosition = consumerPosition;
-        timeOfLastConsumerPositionUpdateNs = ctx.cachedNanoClock().nanoTime();
+
+        final long nowNs = ctx.cachedNanoClock().nanoTime();
+        timeOfLastConsumerPositionUpdateNs = nowNs;
+        pubPosUpdateIntervalNs = ctx.publicationPositionUpdateIntervalNs();
+        pubPosUpdateDeadlineNs = nowNs + pubPosUpdateIntervalNs;
     }
 
     /**
@@ -435,14 +441,17 @@ public final class IpcPublication implements DriverManagedResource, Subscribable
         }
     }
 
-    int updatePublisherPositionAndLimit()
+    int updatePublisherPositionAndLimit(final long nowNs)
     {
         int workCount = 0;
 
         if (State.ACTIVE == state)
         {
-            final long producerPosition = producerPosition();
-            publisherPos.setRelease(producerPosition);
+            if (pubPosUpdateDeadlineNs - nowNs <= 0)
+            {
+                publisherPos.setRelease(producerPosition());
+                pubPosUpdateDeadlineNs = nowNs + pubPosUpdateIntervalNs;
+            }
 
             if (subscriberPositions.length > 0)
             {

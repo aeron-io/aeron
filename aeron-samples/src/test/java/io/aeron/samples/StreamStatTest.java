@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 
 import static io.aeron.AeronCounters.DRIVER_PUBLISHER_LIMIT_TYPE_ID;
 import static io.aeron.AeronCounters.DRIVER_RECEIVER_POS_TYPE_ID;
@@ -66,7 +67,8 @@ class StreamStatTest
     void setup(@TempDir final Path tempDir)
     {
         driver = TestMediaDriver.launch(new MediaDriver.Context()
-            .aeronDirectoryName(tempDir.resolve("aeron").toString()), testWatcher);
+            .aeronDirectoryName(tempDir.resolve("aeron").toString())
+            .publicationPositionUpdateIntervalNs(TimeUnit.MICROSECONDS.toNanos(10)), testWatcher);
         aeron = Aeron.connect(new Aeron.Context().aeronDirectoryName(driver.aeronDirectoryName()));
 
         testWatcher.dataCollector().add(driver.context().aeronDirectory());

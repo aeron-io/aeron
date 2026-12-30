@@ -100,6 +100,7 @@ class NetworkPublicationConductorFields extends NetworkPublicationPadding1
 
     long cleanPosition;
     long timeOfLastActivityNs;
+    long pubPosUpdateDeadlineNs;
     long lastSenderPosition;
     int refCount = 0;
     ReadablePosition[] spyPositions = EMPTY_POSITIONS;
@@ -156,6 +157,7 @@ public final class NetworkPublication
     private final long untetheredWindowLimitTimeoutNs;
     private final long untetheredLingerTimeoutNs;
     private final long untetheredRestingTimeoutNs;
+    private final long pubPosUpdateIntervalNs;
     private final long tag;
     private final long responseCorrelationId;
     private final int positionBitsToShift;
@@ -300,6 +302,9 @@ public final class NetworkPublication
         lastSenderPosition = senderPosition.get();
         cleanPosition = lastSenderPosition;
         timeOfLastActivityNs = nowNs;
+
+        pubPosUpdateIntervalNs = ctx.publicationPositionUpdateIntervalNs();
+        pubPosUpdateDeadlineNs = nowNs + pubPosUpdateIntervalNs;
     }
 
     /**
@@ -784,21 +789,19 @@ public final class NetworkPublication
             (State.DRAINING == state && hasSpies && producerPosition() > senderPosition.getVolatile());
     }
 
-    /**
-     * Update the publisher position and limit for flow control as part of the conductor duty cycle.
-     *
-     * @return 1 if the limit has been updated otherwise 0.
-     */
-    int updatePublisherPositionAndLimit()
+    int updatePublisherPositionAndLimit(final long nowNs)
     {
         int workCount = 0;
 
         if (State.ACTIVE == state)
         {
-            final long producerPosition = producerPosition();
-            final long senderPosition = this.senderPosition.getVolatile();
+            if (pubPosUpdateDeadlineNs - nowNs <= 0)
+            {
+                publisherPos.setRelease(producerPosition());
+                pubPosUpdateDeadlineNs = nowNs + pubPosUpdateIntervalNs;
+            }
 
-            publisherPos.setRelease(producerPosition);
+            final long senderPosition = this.senderPosition.getVolatile();
 
             if (hasSubscribers())
             {

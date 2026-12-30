@@ -35,10 +35,20 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.util.stream.Stream;
 
-import static io.aeron.logbuffer.LogBufferDescriptor.*;
+import static io.aeron.logbuffer.LogBufferDescriptor.LOG_META_DATA_LENGTH;
+import static io.aeron.logbuffer.LogBufferDescriptor.PARTITION_COUNT;
+import static io.aeron.logbuffer.LogBufferDescriptor.TERM_MIN_LENGTH;
+import static io.aeron.logbuffer.LogBufferDescriptor.initialTermId;
+import static io.aeron.logbuffer.LogBufferDescriptor.initialiseTailWithTermId;
+import static io.aeron.logbuffer.LogBufferDescriptor.isConnected;
+import static io.aeron.logbuffer.LogBufferDescriptor.mtuLength;
+import static io.aeron.logbuffer.LogBufferDescriptor.termLength;
 import static org.agrona.BitUtil.CACHE_LINE_LENGTH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class NetworkPublicationTest
@@ -147,48 +157,49 @@ class NetworkPublicationTest
         publication.onStatusMessage(statusMessageFlyweight, inetSocketAddress, driverConductorProxy);
 
         // first iteration: only pub-lmt is updated
-        publication.updatePublisherPositionAndLimit();
+        long nowNs = 0;
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // consumer position didn't change -> no op
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // consumer position moved -> update limit
         senderPosition.set(initialPosition + 3072);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + 3072 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // consumer position moved -> update limit
         senderPosition.set(initialPosition + TERM_MIN_LENGTH / 8);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + TERM_MIN_LENGTH / 8 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // consumer position moved by an entire term -> nothing to clean yet
         senderPosition.set(initialPosition + TERM_MIN_LENGTH);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + TERM_MIN_LENGTH + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // consumer position moved again => clean bytes within a first buffer
         senderPosition.set(initialPosition + TERM_MIN_LENGTH + 128);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + TERM_MIN_LENGTH + 128 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition + 128, publication.cleanPosition);
 
         // consumer position moved again => clean the entire first buffer
         senderPosition.set(initialPosition + 2 * TERM_MIN_LENGTH + 192);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs++);
         assertEquals(initialPosition + 2 * TERM_MIN_LENGTH + 192 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialTermBasePosition + TERM_MIN_LENGTH, publication.cleanPosition);
 
         // buffer clean trails snd-pos updates by one term
         senderPosition.set(initialPosition + 2 * TERM_MIN_LENGTH + 4096);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(nowNs);
         assertEquals(initialPosition + 2 * TERM_MIN_LENGTH + 4096 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition + TERM_MIN_LENGTH + 4096, publication.cleanPosition);
     }
@@ -229,24 +240,24 @@ class NetworkPublicationTest
 
         // no buffer cleaning at first
         senderPosition.set(initialPosition + TERM_MIN_LENGTH - 128);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(0);
         assertEquals(initialPosition + TERM_MIN_LENGTH - 128 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // pub-lmt cannot be changed as clean position is at the start of a dirty term
         senderPosition.set(initialPosition + 2 * TERM_MIN_LENGTH);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(1);
         assertEquals(initialPosition + TERM_MIN_LENGTH - 128 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(TERM_MIN_LENGTH, publication.cleanPosition);
 
         // pub-lmt is allowed to update after clean position moves from the start of a dirty buffer
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(2);
         assertEquals(senderPosition.get() + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition + TERM_MIN_LENGTH, publication.cleanPosition);
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {0, TERM_MIN_LENGTH - PUBLICATION_WINDOW_LENGTH})
+    @ValueSource(ints = { 0, TERM_MIN_LENGTH - PUBLICATION_WINDOW_LENGTH })
     void pubLimitShouldNotCrossToTheDirtyTerm(final long initialPosition)
     {
         publisherPos.set(initialPosition);
@@ -281,19 +292,59 @@ class NetworkPublicationTest
 
         // initial position
         senderPosition.set(initialPosition + 256);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(100);
         assertEquals(initialPosition + 256 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition, publication.cleanPosition);
 
         // new pub-lmt intersects with the clean position
         senderPosition.set(initialPosition + 2 * TERM_MIN_LENGTH + PUBLICATION_WINDOW_LENGTH);
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(200);
         assertEquals(initialPosition + 256 + PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(TERM_MIN_LENGTH, publication.cleanPosition);
 
         // after cleanup pub-lmt can move again
-        publication.updatePublisherPositionAndLimit();
+        publication.updatePublisherPositionAndLimit(300);
         assertEquals(initialPosition + 2 * TERM_MIN_LENGTH + 2 * PUBLICATION_WINDOW_LENGTH, publisherLimit.get());
         assertEquals(initialPosition + TERM_MIN_LENGTH + PUBLICATION_WINDOW_LENGTH, publication.cleanPosition);
+    }
+
+    @Test
+    void shouldUpdatePubPosOnInterval()
+    {
+        final CachedNanoClock nanoClock = ctx.senderCachedNanoClock();
+        final int pubPosUpdateInterval = 777;
+        ctx.publicationPositionUpdateIntervalNs(pubPosUpdateInterval);
+        final int initialTimeNs = 1000;
+        nanoClock.update(initialTimeNs);
+        final Position pubPosMock = mock(Position.class);
+        final NetworkPublication publication = new NetworkPublication(
+            REGISTRATION_ID,
+            ctx,
+            params,
+            sendChannelEndpoint,
+            rawLog,
+            PUBLICATION_WINDOW_LENGTH,
+            pubPosMock,
+            publisherLimit,
+            senderPosition,
+            senderLimit,
+            senderBpe,
+            senderNaksReceived,
+            SESSION_ID,
+            STREAM_ID,
+            INITIAL_TERM_ID,
+            flowControl,
+            retransmitHandler,
+            NETWORK_PUBLICATION_THREAD_LOCALS,
+            true);
+
+        publication.updatePublisherPositionAndLimit(initialTimeNs);
+        publication.updatePublisherPositionAndLimit(initialTimeNs + pubPosUpdateInterval - 1);
+        publication.updatePublisherPositionAndLimit(initialTimeNs + pubPosUpdateInterval); // update
+        publication.updatePublisherPositionAndLimit(initialTimeNs + pubPosUpdateInterval + 1);
+        publication.updatePublisherPositionAndLimit(initialTimeNs + 2 * pubPosUpdateInterval); // update
+        publication.updatePublisherPositionAndLimit(initialTimeNs + 3 * pubPosUpdateInterval - 1);
+
+        verify(pubPosMock, times(2)).setRelease(anyLong());
     }
 }

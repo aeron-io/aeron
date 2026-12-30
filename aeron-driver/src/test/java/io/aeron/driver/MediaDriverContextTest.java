@@ -45,6 +45,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 import static io.aeron.driver.Configuration.CMD_QUEUE_CAPACITY;
@@ -56,6 +57,8 @@ import static io.aeron.driver.Configuration.NAK_MAX_BACKOFF_DEFAULT_NS;
 import static io.aeron.driver.Configuration.NAK_MULTICAST_MAX_BACKOFF_PROP_NAME;
 import static io.aeron.driver.Configuration.NAK_UNICAST_DELAY_MIN_VALUE_NS;
 import static io.aeron.driver.Configuration.NATIVE_RESOURCE_AGENT_IDLE_STRATEGY_PROP_NAME;
+import static io.aeron.driver.Configuration.PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS;
+import static io.aeron.driver.Configuration.PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME;
 import static io.aeron.driver.Configuration.RECEIVER_POLL_TO_SLOW_WORK_RATIO_DEFAULT;
 import static io.aeron.driver.Configuration.RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME;
 import static io.aeron.driver.Configuration.UNTETHERED_LINGER_TIMEOUT_PROP_NAME;
@@ -577,15 +580,34 @@ class MediaDriverContextTest
     @Test
     void receiverPollToSlowWorkRatioFromSystemProperty()
     {
-        System.setProperty(RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME, "41");
-        try
-        {
-            final Context context = new Context();
-            assertEquals(41, context.receiverPollToSlowWorkRatio());
-        }
-        finally
-        {
-            System.clearProperty(RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME);
-        }
+        final Properties properties = new Properties();
+        properties.put(RECEIVER_POLL_TO_SLOW_WORK_RATIO_PROP_NAME, "41");
+
+        final Context context = new Context(properties);
+        assertEquals(41, context.receiverPollToSlowWorkRatio());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = { Long.MIN_VALUE, 0, Long.MAX_VALUE })
+    void publicationPositionUpdateIntervalNsExplicitValue(final long intervalNs)
+    {
+        context.publicationPositionUpdateIntervalNs(intervalNs);
+        assertEquals(intervalNs, context.publicationPositionUpdateIntervalNs());
+    }
+
+    @Test
+    void publicationPositionUpdateIntervalNsDefaultValue()
+    {
+        assertEquals(PUBLICATION_POSITION_UPDATE_INTERVAL_DEFAULT_NS, context.publicationPositionUpdateIntervalNs());
+    }
+
+    @Test
+    void publicationPositionUpdateIntervalNsFromSystemProperty()
+    {
+        final Properties properties = new Properties();
+        properties.put(PUBLICATION_POSITION_UPDATE_INTERVAL_PROP_NAME, "119ms");
+
+        final Context context = new Context(properties);
+        assertEquals(TimeUnit.MILLISECONDS.toNanos(119), context.publicationPositionUpdateIntervalNs());
     }
 }
