@@ -12,8 +12,11 @@ using global JVM properties.
 
 === Changelog
 
+* **[Driver]** Perform receiver liveness check in network publication at most every 100ms instead of on every idle duty
+cycle. (Issue https://github.com/aeron-io/aeron/issues/2340[#2340])
 * **[Driver]** Do not perform publication revocation checks while processing pending loss unless actual loss has
 occurred, i.e. do not perform a volatile read on every duty cycle.
+(Issue https://github.com/aeron-io/aeron/issues/2340[#2340])
 * **[Archive/Java]** If `autostop` is enabled and a recording is closed (because image is eos/closed or exception or
 user has called `stopRecordingByIdentity`), the recording subscription will only be closed if there are no other
 recording sessions.
