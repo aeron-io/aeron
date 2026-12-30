@@ -3788,18 +3788,18 @@ int aeron_driver_context_validate_permission_modes(aeron_driver_context_t *conte
 
     if (0 != (file_permission_mode & (S_IRGRP | S_IWGRP)))
     {
-        if (!(directory_permission_mode & S_IXGRP))
+        if (!(directory_permission_mode & (S_IRGRP | S_IXGRP)))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group executable if file_permission_mode is group readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group readable/executable if file_permission_mode is group readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
             return -1;
         }
     }
 
     if (0 != (file_permission_mode & (S_IROTH | S_IWOTH)))
     {
-        if (!(directory_permission_mode & S_IXOTH))
+        if (!(directory_permission_mode & (S_IROTH | S_IXOTH)))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other executable if file_permission_mode is other readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other readable/executable if file_permission_mode is other readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
             return -1;
         }
     }
