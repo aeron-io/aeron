@@ -831,6 +831,11 @@ public final class Configuration
     public static final long PUBLICATION_HEARTBEAT_TIMEOUT_NS = TimeUnit.MILLISECONDS.toNanos(100);
 
     /**
+     * Interval in nanoseconds at which receiver liveness is checked, i.e. check for stale receivers.
+     */
+    public static final long PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS = TimeUnit.MILLISECONDS.toNanos(100);
+
+    /**
      * Expected size of multicast receiver groups property name.
      */
     @Config

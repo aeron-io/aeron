@@ -47,6 +47,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
 import static io.aeron.driver.Configuration.PUBLICATION_HEARTBEAT_TIMEOUT_NS;
+import static io.aeron.driver.Configuration.PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS;
 import static io.aeron.driver.Configuration.PUBLICATION_SETUP_TIMEOUT_NS;
 import static io.aeron.driver.status.SystemCounterDescriptor.HEARTBEATS_SENT;
 import static io.aeron.driver.status.SystemCounterDescriptor.RETRANSMITS_SENT;
@@ -851,17 +852,20 @@ public final class NetworkPublication
         return hasSpies;
     }
 
-    void updateHasReceivers(final long timeNs)
+    void updateHasReceivers(final long nowNs)
     {
-        livenessTracker.onIdle(timeNs, connectionTimeoutNs);
-        final boolean isLive = livenessTracker.hasReceivers();
-
-        if (hasReceivers != isLive)
+        if ((timeOfLastUpdateReceivers + PUBLICATION_RECEIVER_LIVENESS_CHECK_INTERVAL_NS) - nowNs < 0)
         {
-            hasReceivers = isLive;
-        }
+            livenessTracker.onIdle(nowNs, connectionTimeoutNs);
+            final boolean isLive = livenessTracker.hasReceivers();
 
-        timeOfLastUpdateReceivers = timeNs;
+            if (hasReceivers != isLive)
+            {
+                hasReceivers = isLive;
+            }
+
+            timeOfLastUpdateReceivers = nowNs;
+        }
     }
 
     private int sendData(final long nowNs, final long senderPosition, final int termOffset)
