@@ -19,6 +19,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <winsock2.h>
 #include <windows.h>
 #include <intrin.h>
@@ -44,6 +45,56 @@ do \
     dst = src; \
 } \
 while (false) \
+
+#if defined(AERON_CPU_X86)
+/*
+ * Plain 64-bit loads and stores are not atomic on 32-bit x86. Use single-copy atomic 64-bit accesses, as MSVC's
+ * std::atomic does. Loads must not write, e.g. with cmpxchg8b, because CnC and loss report files can be mapped
+ * read-only.
+ */
+#if defined(__clang__)
+#define AERON_X86_LOAD_INT64(src) __atomic_load_n((src), __ATOMIC_RELAXED)
+#define AERON_X86_STORE_INT64(dst, value) __atomic_store_n((dst), (value), __ATOMIC_RELAXED)
+#else
+#define AERON_X86_LOAD_INT64(src) __iso_volatile_load64(src)
+#define AERON_X86_STORE_INT64(dst, value) __iso_volatile_store64((dst), (value))
+#endif
+
+#undef AERON_GET_ACQUIRE
+#undef AERON_SET_RELEASE
+
+#define AERON_GET_ACQUIRE(dst, src) \
+do \
+{ \
+    if (sizeof(src) == sizeof(int64_t)) \
+    { \
+        long long aeron_get_acquire_value_ = AERON_X86_LOAD_INT64((const volatile long long *)&(src)); \
+        memcpy((void *)&(dst), &aeron_get_acquire_value_, sizeof(dst)); \
+    } \
+    else \
+    { \
+        dst = src; \
+    } \
+    AERON_MEMORY_BARRIER(); \
+} \
+while (false) \
+
+#define AERON_SET_RELEASE(dst, src) \
+do \
+{ \
+    AERON_MEMORY_BARRIER(); \
+    if (sizeof(dst) == sizeof(int64_t)) \
+    { \
+        AERON_X86_STORE_INT64((volatile long long *)&(dst), (long long)(src)); \
+    } \
+    else \
+    { \
+        dst = src; \
+    } \
+} \
+while (false) \
+
+#endif
 
 #if defined(AERON_CPU_ARM)
 #define AERON_GET_AND_ADD_INT64(original, current, value) \

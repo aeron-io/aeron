@@ -181,6 +181,10 @@ elseif (MSVC)
     add_definitions(-D_CRT_NONSTDC_NO_WARNINGS)
     add_definitions(-DNOMINMAX)
 
+    if (CMAKE_SIZEOF_VOID_P EQUAL 4)
+        string(APPEND CMAKE_EXE_LINKER_FLAGS " /LARGEADDRESSAWARE")
+    endif ()
+
     if (${MSVC_VERSION} GREATER_EQUAL 1915)
         # Acknowledge that we understand MSVC resolved a byte alignment issue in this compiler
         add_definitions(-D_ENABLE_EXTENDED_ALIGNED_STORAGE)
