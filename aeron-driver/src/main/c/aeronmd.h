@@ -1028,18 +1028,18 @@ int32_t aeron_driver_context_get_stream_session_limit(aeron_driver_context_t *co
 /**
  * Permissions used when the media driver creates directories
  */
-#define AERON_DRIVER_DIRECTORY_PERMISSION_MODE_ENV_VAR "AERON_DRIVER_DIRECTORY_PERMISSION_MODE"
+#define AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR "AERON_DRIVER_DIRECTORY_PERMISSIONS"
 
-int aeron_driver_context_set_directory_permission_mode(aeron_driver_context_t *context, int value);
-int aeron_driver_context_get_directory_permission_mode(aeron_driver_context_t *context);
+int aeron_driver_context_set_directory_permissions(aeron_driver_context_t *context, int value);
+int aeron_driver_context_get_directory_permissions(aeron_driver_context_t *context);
 
 /**
  * Permissions used when the media driver creates files
  */
-#define AERON_DRIVER_FILE_PERMISSION_MODE_ENV_VAR "AERON_DRIVER_FILE_PERMISSION_MODE"
+#define AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR "AERON_DRIVER_FILE_PERMISSIONS"
 
-int aeron_driver_context_set_file_permission_mode(aeron_driver_context_t *context, int value);
-int aeron_driver_context_get_file_permission_mode(aeron_driver_context_t *context);
+int aeron_driver_context_set_file_permissions(aeron_driver_context_t *context, int value);
+int aeron_driver_context_get_file_permissions(aeron_driver_context_t *context);
 
 /**
  * Return full version and build string.

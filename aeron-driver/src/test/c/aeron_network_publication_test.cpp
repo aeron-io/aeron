@@ -239,7 +239,7 @@ protected:
             params.is_sparse,
             params.term_length,
             m_context->file_page_size,
-            m_context->file_permission_mode) < 0)
+            m_context->file_permissions) < 0)
         {
             aeron_free(log_buffer_info);
             flow_control->fini(flow_control);

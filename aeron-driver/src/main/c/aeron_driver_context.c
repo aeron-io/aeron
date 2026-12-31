@@ -253,8 +253,8 @@ static void aeron_driver_untethered_subscription_state_change_null(
 #define AERON_DRIVER_STREAM_SESSION_LIMIT_DEFAULT (INT32_MAX)
 #define AERON_UDP_CHANNEL_TRANSPORT_POLLER_ITERATION_THRESHOLD_DEFAULT UINT32_C(5)
 #define AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT INT32_C(4)
-#define AERON_DRIVER_DIRECTORY_PERMISSION_MODE_DEFAULT (S_IRWXU | S_IRWXG | S_IRWXO)
-#define AERON_DRIVER_FILE_PERMISSION_MODE_DEFAULT (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
+#define AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT (S_IRWXU | S_IRWXG | S_IRWXO)
+#define AERON_DRIVER_FILE_PERMISSIONS_DEFAULT (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
 
 int aeron_driver_context_init(aeron_driver_context_t **context)
 {
@@ -544,8 +544,8 @@ int aeron_driver_context_init(aeron_driver_context_t **context)
     _context->stream_session_limit = AERON_DRIVER_STREAM_SESSION_LIMIT_DEFAULT;
     _context->udp_channel_transport_poller_iteration_threshold = AERON_UDP_CHANNEL_TRANSPORT_POLLER_ITERATION_THRESHOLD_DEFAULT;
     _context->udp_channel_transport_poller_socket_poll_limit = AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT;
-    _context->directory_permission_mode = AERON_DRIVER_DIRECTORY_PERMISSION_MODE_DEFAULT;
-    _context->file_permission_mode = AERON_DRIVER_FILE_PERMISSION_MODE_DEFAULT;
+    _context->directory_permissions = AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT;
+    _context->file_permissions = AERON_DRIVER_FILE_PERMISSIONS_DEFAULT;
 
     char *value = NULL;
 
@@ -1155,17 +1155,17 @@ int aeron_driver_context_init(aeron_driver_context_t **context)
         1,
         INT32_MAX);
 
-    _context->directory_permission_mode = aeron_config_parse_int32(
-        AERON_DRIVER_DIRECTORY_PERMISSION_MODE_ENV_VAR,
-        getenv(AERON_DRIVER_DIRECTORY_PERMISSION_MODE_ENV_VAR),
-        _context->directory_permission_mode,
+    _context->directory_permissions = aeron_config_parse_int32(
+        AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR,
+        getenv(AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR),
+        _context->directory_permissions,
         0,
         0777);
 
-    _context->file_permission_mode = aeron_config_parse_int32(
-        AERON_DRIVER_FILE_PERMISSION_MODE_ENV_VAR,
-        getenv(AERON_DRIVER_FILE_PERMISSION_MODE_ENV_VAR),
-        _context->file_permission_mode,
+    _context->file_permissions = aeron_config_parse_int32(
+        AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR,
+        getenv(AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR),
+        _context->file_permissions,
         0,
         0666);
 
@@ -3418,30 +3418,30 @@ int32_t aeron_driver_context_get_udp_channel_transport_poller_socket_poll_limit(
     return NULL != context ? context->udp_channel_transport_poller_socket_poll_limit : AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT;
 }
 
-int aeron_driver_context_set_directory_permission_mode(aeron_driver_context_t *context, int value)
+int aeron_driver_context_set_directory_permissions(aeron_driver_context_t *context, int value)
 {
     AERON_DRIVER_CONTEXT_SET_CHECK_ARG_AND_RETURN(-1, context);
 
-    context->directory_permission_mode = value;
+    context->directory_permissions = value;
     return 0;
 }
 
-int aeron_driver_context_get_directory_permission_mode(aeron_driver_context_t *context)
+int aeron_driver_context_get_directory_permissions(aeron_driver_context_t *context)
 {
-    return NULL != context ? context->directory_permission_mode : AERON_DRIVER_DIRECTORY_PERMISSION_MODE_DEFAULT;
+    return NULL != context ? context->directory_permissions : AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT;
 }
 
-int aeron_driver_context_set_file_permission_mode(aeron_driver_context_t *context, int value)
+int aeron_driver_context_set_file_permissions(aeron_driver_context_t *context, int value)
 {
     AERON_DRIVER_CONTEXT_SET_CHECK_ARG_AND_RETURN(-1, context);
 
-    context->file_permission_mode = value;
+    context->file_permissions = value;
     return 0;
 }
 
-int aeron_driver_context_get_file_permission_mode(aeron_driver_context_t *context)
+int aeron_driver_context_get_file_permissions(aeron_driver_context_t *context)
 {
-    return NULL != context ? context->file_permission_mode : AERON_DRIVER_FILE_PERMISSION_MODE_DEFAULT;
+    return NULL != context ? context->file_permissions : AERON_DRIVER_FILE_PERMISSIONS_DEFAULT;
 }
 
 int aeron_driver_context_bindings_clientd_find_first_free_index(aeron_driver_context_t *context)
@@ -3750,56 +3750,80 @@ int aeron_driver_context_apply_cpuset_affinity(aeron_driver_context_t *context, 
     return 0;
 }
 
-int aeron_driver_context_validate_permission_modes(aeron_driver_context_t *context)
+int aeron_driver_context_validate_permissions(aeron_driver_context_t *context)
 {
 #if defined(__linux__) || defined(__APPLE__)
-    int directory_permission_mode = context->directory_permission_mode;
-    int file_permission_mode = context->file_permission_mode;
+    int directory_permissions = context->directory_permissions;
+    int file_permissions = context->file_permissions;
 
-    if ((file_permission_mode < 0) || (file_permission_mode > AERON_DRIVER_FILE_PERMISSION_MODE_DEFAULT))
+    if ((file_permissions < 0) || (file_permissions > AERON_DRIVER_FILE_PERMISSIONS_DEFAULT))
     {
-        AERON_SET_ERR(EINVAL, "file_permission_mode should be between 0 and %o: %o", AERON_DRIVER_FILE_PERMISSION_MODE_DEFAULT, file_permission_mode);
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions should be between 0 and %o: %o",
+            AERON_DRIVER_FILE_PERMISSIONS_DEFAULT,
+            file_permissions);
         return -1;
     }
 
-    if ((directory_permission_mode < 0) || (directory_permission_mode > AERON_DRIVER_DIRECTORY_PERMISSION_MODE_DEFAULT))
+    if ((directory_permissions < 0) || (directory_permissions > AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT))
     {
-        AERON_SET_ERR(EINVAL, "directory_permission_mode should be between 0 and %o: %o", AERON_DRIVER_DIRECTORY_PERMISSION_MODE_DEFAULT, directory_permission_mode);
+        AERON_SET_ERR(
+            EINVAL,
+            "directory_permissions should be between 0 and %o: %o",
+            AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT,
+            directory_permissions);
         return -1;
     }
 
-    if ((file_permission_mode & (S_IXUSR | S_IXGRP | S_IXOTH)))
+    if ((file_permissions & (S_IXUSR | S_IXGRP | S_IXOTH)))
     {
-        AERON_SET_ERR(EINVAL, "file_permission_mode should not be executable: %o", file_permission_mode);
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions should not be executable: %o",
+            file_permissions);
         return -1;
     }
 
-    if ((file_permission_mode & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
+    if ((file_permissions & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
     {
-        AERON_SET_ERR(EINVAL, "file_permission_mode needs to be at least user readable/writeable: %o", file_permission_mode);
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions need to be at least user readable/writeable: %o",
+            file_permissions);
         return -1;
     }
 
-    if ((directory_permission_mode & S_IRWXU) != S_IRWXU)
+    if ((directory_permissions & S_IRWXU) != S_IRWXU)
     {
-        AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be at least user readable/writeable/executable: %o", directory_permission_mode);
+        AERON_SET_ERR(
+            EINVAL,
+            "directory_permissions need to be at least user readable/writeable/executable: %o",
+            directory_permissions);
         return -1;
     }
 
-    if (0 != (file_permission_mode & (S_IRGRP | S_IWGRP)))
+    if (0 != (file_permissions & (S_IRGRP | S_IWGRP)))
     {
-        if ((directory_permission_mode & (S_IRGRP | S_IXGRP)) != (S_IRGRP | S_IXGRP))
+        if ((directory_permissions & (S_IRGRP | S_IXGRP)) != (S_IRGRP | S_IXGRP))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be group readable/executable if file_permission_mode is group readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(
+                EINVAL, "directory_permissions needs to be group readable/executable if file_permissions are group readable/writeable: directory=%o file=%o",
+                directory_permissions,
+                file_permissions);
             return -1;
         }
     }
 
-    if (0 != (file_permission_mode & (S_IROTH | S_IWOTH)))
+    if (0 != (file_permissions & (S_IROTH | S_IWOTH)))
     {
-        if ((directory_permission_mode & (S_IROTH | S_IXOTH)) != (S_IROTH | S_IXOTH))
+        if ((directory_permissions & (S_IROTH | S_IXOTH)) != (S_IROTH | S_IXOTH))
         {
-            AERON_SET_ERR(EINVAL, "directory_permission_mode needs to be other readable/executable if file_permission_mode is other readable/writeable: directory=%o file=%o", directory_permission_mode, file_permission_mode);
+            AERON_SET_ERR(
+                EINVAL,
+                "directory_permissions needs to be other readable/executable if file_permissions are other readable/writeable: directory=%o file=%o",
+                directory_permissions,
+                file_permissions);
             return -1;
         }
     }

@@ -144,7 +144,7 @@ protected:
             is_sparse,
             TERM_BUFFER_LENGTH,
             m_context->file_page_size,
-            m_context->file_permission_mode) < 0)
+            m_context->file_permissions) < 0)
         {
             aeron_free(log_buffer_info);
             return nullptr;
