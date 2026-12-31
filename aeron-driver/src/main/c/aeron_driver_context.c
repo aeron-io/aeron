@@ -1155,19 +1155,19 @@ int aeron_driver_context_init(aeron_driver_context_t **context)
         1,
         INT32_MAX);
 
-    _context->directory_permissions = aeron_config_parse_int32(
+    _context->directory_permissions = aeron_config_parse_octal(
         AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR,
         getenv(AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR),
         _context->directory_permissions,
         0,
-        0777);
+        AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT);
 
-    _context->file_permissions = aeron_config_parse_int32(
+    _context->file_permissions = aeron_config_parse_octal(
         AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR,
         getenv(AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR),
         _context->file_permissions,
         0,
-        0666);
+        AERON_DRIVER_FILE_PERMISSIONS_DEFAULT);
 
     _context->to_driver_buffer = NULL;
     _context->to_clients_buffer = NULL;

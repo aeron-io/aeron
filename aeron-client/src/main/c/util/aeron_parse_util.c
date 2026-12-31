@@ -725,3 +725,26 @@ uint64_t aeron_config_parse_duration_ns(const char *name, const char *str, uint6
 
     return result;
 }
+
+int aeron_config_parse_octal(const char *name, const char *str, int def, int min, int max)
+{
+    int result = def;
+
+    if (NULL != str)
+    {
+        errno = 0;
+        char *end_ptr = NULL;
+        long long value = strtoll(str, &end_ptr, 8);
+
+        if ((0 == value && 0 != errno) || '\0' != *end_ptr || value < INT_MIN || INT_MAX < value)
+        {
+            aeron_config_prop_warning(name, str);
+            value = def;
+        }
+
+        result = value > max ? max : (int)value;
+        result = value < min ? min : result;
+    }
+
+    return result;
+}
