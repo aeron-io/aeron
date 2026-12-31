@@ -295,7 +295,7 @@ int aeron_uri_parse(size_t uri_length, const char *uri, aeron_uri_t *params)
     {
         AERON_SET_ERR(-AERON_ERROR_CODE_INVALID_CHANNEL,
             "URI length (%" PRIu64 ") exceeds max supported length (%d): %.*s",
-            uri_length, (int32_t)AERON_URI_MAX_LENGTH - 1, AERON_URI_MAX_LENGTH, uri);
+            (uint64_t)uri_length, (int32_t)AERON_URI_MAX_LENGTH - 1, AERON_URI_MAX_LENGTH, uri);
         return -1;
     }
 

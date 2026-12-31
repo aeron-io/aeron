@@ -1140,6 +1140,26 @@ static void aeron_touch_pages(volatile uint8_t *base, size_t length, size_t page
 }
 #endif
 
+static int aeron_check_mappable_length(uint64_t length, const char *path)
+{
+#if SIZE_MAX < UINT64_MAX
+    if (length > SIZE_MAX)
+    {
+        AERON_SET_ERR(
+            EFBIG,
+            "file length %" PRIu64 " exceeds the address space of a %d-bit process, filename: %s",
+            length,
+            (int)(sizeof(void *) * 8),
+            path);
+        return -1;
+    }
+#else
+    (void)length;
+    (void)path;
+#endif
+    return 0;
+}
+
 int aeron_map_new_file(aeron_mapped_file_t *mapped_file, const char *path, bool fill_with_zeroes, uint64_t page_size)
 {
     int fd = aeron_create_file(path, mapped_file->length, !fill_with_zeroes);
@@ -1184,6 +1204,16 @@ static int aeron_map_file(aeron_mapped_file_t *mapped_file, const char *path, bo
         close(fd);
 #else
         AERON_SET_ERR_WIN(GetLastError(), "Failed to determine the size of the file: %s", path);
+        _close(fd);
+#endif
+        return -1;
+    }
+
+    if (aeron_check_mappable_length((uint64_t)file_length, path) < 0)
+    {
+#if !defined(_MSC_VER)
+        close(fd);
+#else
         _close(fd);
 #endif
         return -1;
@@ -1276,6 +1306,11 @@ int aeron_raw_log_map(
 {
     const uint64_t log_length = aeron_logbuffer_compute_log_length(term_length, page_size);
 
+    if (aeron_check_mappable_length(log_length, path) < 0)
+    {
+        return -1;
+    }
+
     int fd = aeron_create_file(path, (size_t)log_length, use_sparse_files);
     if (-1 == fd)
     {
@@ -1341,7 +1376,7 @@ int aeron_raw_log_map_existing(aeron_mapped_raw_log_t *mapped_raw_log, const cha
     {
         AERON_SET_ERR(
             EINVAL,
-            "Raw log file length less than min length of %d: length=%" PRId64 ", filename: %s",
+            "Raw log file length less than min length of %" PRId64 ": length=%" PRId64 ", filename: %s",
             (int64_t)AERON_LOGBUFFER_MIN_FILE_SIZE,
             file_length,
             path);
@@ -1353,7 +1388,17 @@ int aeron_raw_log_map_existing(aeron_mapped_raw_log_t *mapped_raw_log, const cha
         return -1;
     }
 
-    mapped_raw_log->mapped_file.length = file_length;
+    if (aeron_check_mappable_length((uint64_t)file_length, path) < 0)
+    {
+#if !defined(_MSC_VER)
+        close(fd);
+#else
+        _close(fd);
+#endif
+        return -1;
+    }
+
+    mapped_raw_log->mapped_file.length = (size_t)file_length;
     mapped_raw_log->mapped_file.addr = NULL;
 
     if (0 != aeron_mmap(&mapped_raw_log->mapped_file, fd, pre_touch, false))

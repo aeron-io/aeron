@@ -33,7 +33,8 @@ int aeron_broadcast_receiver_init(aeron_broadcast_receiver_t *receiver, void *bu
         uint8_t *scratch_buffer;
         if (aeron_alloc((void**)&scratch_buffer, scratch_buffer_capacity) < 0)
         {
-            AERON_APPEND_ERR("failed to allocate scratch buffer of capacity: %" PRIu64, scratch_buffer_capacity);
+            AERON_APPEND_ERR(
+                "failed to allocate scratch buffer of capacity: %" PRIu64, (uint64_t)scratch_buffer_capacity);
             return -1;
         }
 
@@ -99,7 +100,8 @@ int aeron_broadcast_receiver_receive(
             uint8_t *new_scratch_buffer;
             if (aeron_alloc((void**)&new_scratch_buffer, new_scratch_buffer_capacity) < 0)
             {
-                AERON_APPEND_ERR("failed to allocate scratch buffer of capacity: %" PRIu64, new_scratch_buffer_capacity);
+                AERON_APPEND_ERR(
+                    "failed to allocate scratch buffer of capacity: %" PRIu64, (uint64_t)new_scratch_buffer_capacity);
                 return -1;
             }
 

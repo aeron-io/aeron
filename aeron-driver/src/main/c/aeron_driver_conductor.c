@@ -476,8 +476,8 @@ static int aeron_driver_conductor_validate_initial_window_for_rcvbuf(
             AERON_SET_ERR(
                 EINVAL,
                 "Initial window greater than SO_RCVBUF for channel: rcv-wnd=%" PRIu64 " so-rcvbuf=%" PRIu64 " channel=%.*s",
-                params->initial_window_length,
-                endpoint_socket_rcvbuf,
+                (uint64_t)params->initial_window_length,
+                (uint64_t)endpoint_socket_rcvbuf,
                 (int)channel->uri_length,
                 channel->original_uri);
         }
@@ -486,8 +486,8 @@ static int aeron_driver_conductor_validate_initial_window_for_rcvbuf(
             AERON_SET_ERR(
                 EINVAL,
                 "Initial window greater than SO_RCVBUF for channel: rcv-wnd=%" PRIu64 " so-rcvbuf=%" PRIu64 " existingChannel=%.*s channel=%.*s",
-                params->initial_window_length,
-                endpoint_socket_rcvbuf,
+                (uint64_t)params->initial_window_length,
+                (uint64_t)endpoint_socket_rcvbuf,
                 (int)existing_channel->uri_length,
                 existing_channel->original_uri,
                 (int)channel->uri_length,
@@ -503,8 +503,8 @@ static int aeron_driver_conductor_validate_initial_window_for_rcvbuf(
             AERON_SET_ERR(
                 EINVAL,
                 "Initial window greater than SO_RCVBUF for channel: rcv-wnd=%" PRIu64 " so-rcvbuf=%" PRIu64 " (OS default) channel=%.*s",
-                params->initial_window_length,
-                endpoint_socket_rcvbuf,
+                (uint64_t)params->initial_window_length,
+                (uint64_t)endpoint_socket_rcvbuf,
                 (int)channel->uri_length,
                 channel->original_uri);
         }
@@ -513,8 +513,8 @@ static int aeron_driver_conductor_validate_initial_window_for_rcvbuf(
             AERON_SET_ERR(
                 EINVAL,
                 "Initial window greater than SO_RCVBUF for channel: rcv-wnd=%" PRIu64 " so-rcvbuf=%" PRIu64 " (OS default) existingChannel=%.*s channel=%.*s",
-                params->initial_window_length,
-                endpoint_socket_rcvbuf,
+                (uint64_t)params->initial_window_length,
+                (uint64_t)endpoint_socket_rcvbuf,
                 (int)existing_channel->uri_length,
                 existing_channel->original_uri,
                 (int)channel->uri_length,

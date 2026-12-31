@@ -78,7 +78,7 @@ int aeron_alloc_aligned(void **ptr, size_t *offset, size_t size, size_t alignmen
 #else
     if (aeron_alloc(ptr, size + alignment) < 0)
     {
-        AERON_APPEND_ERR("alignment=%" PRIu64, alignment);
+        AERON_APPEND_ERR("alignment=%" PRIu64, (uint64_t)alignment);
         return -1;
     }
 

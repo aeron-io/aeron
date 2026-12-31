@@ -928,7 +928,7 @@ static inline bool aeron_receive_channel_endpoint_validate_so_rcvbuf(
             EINVAL,
             "%s greater than socket SO_RCVBUF, increase '"
             AERON_RCV_INITIAL_WINDOW_LENGTH_ENV_VAR "' to match window: value=%" PRIu64 ", SO_RCVBUF=%" PRIu64,
-            msg, value, so_rcvbuf);
+            msg, (uint64_t)value, (uint64_t)so_rcvbuf);
 
         return false;
     }
@@ -939,7 +939,7 @@ static inline bool aeron_receive_channel_endpoint_validate_so_rcvbuf(
             EINVAL,
             "%s greater than socket SO_RCVBUF, increase '"
             AERON_RCV_INITIAL_WINDOW_LENGTH_ENV_VAR "' to match window: value=%" PRIu64 ", SO_RCVBUF=%" PRIu64 " (OS Default)",
-            msg, value, ctx->os_buffer_lengths.default_so_rcvbuf);
+            msg, (uint64_t)value, (uint64_t)ctx->os_buffer_lengths.default_so_rcvbuf);
 
         return false;
     }

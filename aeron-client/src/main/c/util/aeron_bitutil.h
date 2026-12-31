@@ -26,8 +26,10 @@
 #include <intrin.h>
 #pragma intrinsic(_BitScanForward)
 #pragma intrinsic(_BitScanReverse)
+#if !defined(_M_IX86)
 #pragma intrinsic(_BitScanForward64)
 #pragma intrinsic(_BitScanReverse64)
+#endif
 #endif
 
 #define AERON_CACHE_LINE_LENGTH (64u)
@@ -91,7 +93,7 @@ inline int aeron_number_of_trailing_zeroes_u64(uint64_t value)
     }
 #if defined(__GNUC__)
     return __builtin_ctzll(value);
-#elif defined(_MSC_VER)
+#elif defined(_MSC_VER) && !defined(_M_IX86)
     unsigned long r;
     _BitScanForward64(&r, (__int64)value);
     return (int)r;
@@ -147,7 +149,7 @@ inline int aeron_number_of_leading_zeroes_u64(uint64_t value)
     }
 #if defined(__GNUC__)
     return __builtin_clzll(value);
-#elif defined(_MSC_VER)
+#elif defined(_MSC_VER) && !defined(_M_IX86)
     unsigned long r;
     _BitScanReverse64(&r, (__int64)value);
     return 63 - (int)r;

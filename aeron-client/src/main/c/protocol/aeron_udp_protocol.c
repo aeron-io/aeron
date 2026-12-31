@@ -22,6 +22,19 @@
 _Static_assert(
     sizeof(aeron_data_header_as_longs_t) == sizeof(aeron_data_header_t),
     "sizeof(aeron_data_header_as_longs_t) must match sizeof(aeron_data_header_t)");
+_Static_assert(
+    offsetof(aeron_data_header_t, reserved_value) == 24, "offsetof(aeron_data_header_t, reserved_value) is wrong");
+_Static_assert(sizeof(aeron_data_header_t) == 32, "sizeof(aeron_data_header_t) is wrong");
+_Static_assert(
+    offsetof(aeron_status_message_header_t, receiver_id) == 28,
+    "offsetof(aeron_status_message_header_t, receiver_id) is wrong");
+_Static_assert(sizeof(aeron_status_message_header_t) == 36, "sizeof(aeron_status_message_header_t) is wrong");
+_Static_assert(
+    offsetof(aeron_rttm_header_t, echo_timestamp) == 16, "offsetof(aeron_rttm_header_t, echo_timestamp) is wrong");
+_Static_assert(sizeof(aeron_rttm_header_t) == 40, "sizeof(aeron_rttm_header_t) is wrong");
+_Static_assert(
+    offsetof(aeron_error_header_t, receiver_id) == 16, "offsetof(aeron_error_header_t, receiver_id) is wrong");
+_Static_assert(sizeof(aeron_error_header_t) == 40, "sizeof(aeron_error_header_t) is wrong");
 
 int aeron_udp_protocol_group_tag(aeron_status_message_header_t *sm, int64_t *group_tag)
 {

@@ -58,7 +58,7 @@ while (false)
 
 #endif
 
-#if !defined(AERON_CPU_X64) && !defined(AERON_CPU_ARM) && !defined(AERON_CPU_PPC64)
+#if !defined(AERON_CPU_X64) && !defined(AERON_CPU_X86) && !defined(AERON_CPU_ARM) && !defined(AERON_CPU_PPC64)
     #error Unsupported CPU type!
 #endif
 
@@ -74,6 +74,30 @@ while (false)
     #include "concurrent/aeron_atomic64_msvc.h"
 #else
     #error Unsupported compiler!
+#endif
+
+/*
+ * Unordered access to a value that other threads or processes may access concurrently. 64-bit values must not tear,
+ * which plain accesses already guarantee on 64-bit CPUs; 32-bit CPUs override these.
+ */
+#if !defined(AERON_GET_PLAIN)
+#define AERON_GET_PLAIN(dst, src) \
+do \
+{ \
+    dst = src; \
+} \
+while (false) \
+
+#endif
+
+#if !defined(AERON_SET_PLAIN)
+#define AERON_SET_PLAIN(dst, src) \
+do \
+{ \
+    dst = src; \
+} \
+while (false) \
+
 #endif
 
 #endif //AERON_ATOMIC_H

@@ -15,8 +15,20 @@
  * limitations under the License.
  */
 
+#include <cstring>
 #include <functional>
 #include <random>
+#include <thread>
+#if defined(_WIN32)
+#include <WinSock2.h>
+#include <WS2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#endif
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 
@@ -30,7 +42,146 @@ using namespace aeron;
 using testing::MockFunction;
 using testing::_;
 
-class PubSubTest : public testing::TestWithParam<std::tuple<const char *, const char *>>
+#if defined(_WIN32)
+using multicast_probe_socket_t = SOCKET;
+using multicast_probe_socklen_t = int;
+static constexpr multicast_probe_socket_t INVALID_MULTICAST_PROBE_SOCKET = INVALID_SOCKET;
+
+static int setMulticastProbeSocketOption(
+    multicast_probe_socket_t socket, int level, int option, const void *value, int length)
+{
+    return setsockopt(socket, level, option, (const char *)value, length);
+}
+
+static void closeMulticastProbeSocket(multicast_probe_socket_t socket)
+{
+    closesocket(socket);
+}
+#else
+using multicast_probe_socket_t = int;
+using multicast_probe_socklen_t = socklen_t;
+static constexpr multicast_probe_socket_t INVALID_MULTICAST_PROBE_SOCKET = -1;
+
+static int setMulticastProbeSocketOption(
+    multicast_probe_socket_t socket, int level, int option, const void *value, int length)
+{
+    return setsockopt(socket, level, option, value, static_cast<socklen_t>(length));
+}
+
+static void closeMulticastProbeSocket(multicast_probe_socket_t socket)
+{
+    close(socket);
+}
+#endif
+
+static bool canReceiveMulticastOnLoopback()
+{
+#if defined(_WIN32)
+    WSADATA wsaData;
+    if (0 != WSAStartup(MAKEWORD(2, 2), &wsaData))
+    {
+        return false;
+    }
+#endif
+
+    const multicast_probe_socket_t receiveSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    const multicast_probe_socket_t sendSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+    bool received = false;
+    if (INVALID_MULTICAST_PROBE_SOCKET != receiveSocket && INVALID_MULTICAST_PROBE_SOCKET != sendSocket)
+    {
+        do
+        {
+            int reuseAddress = 1;
+            if (setMulticastProbeSocketOption(
+                receiveSocket, SOL_SOCKET, SO_REUSEADDR, &reuseAddress, sizeof(reuseAddress)) < 0)
+            {
+                break;
+            }
+
+            struct sockaddr_in receiveAddress = {};
+            receiveAddress.sin_family = AF_INET;
+            receiveAddress.sin_addr.s_addr = htonl(INADDR_ANY);
+            receiveAddress.sin_port = 0;
+            if (bind(
+                receiveSocket, (struct sockaddr *)&receiveAddress,
+                static_cast<multicast_probe_socklen_t>(sizeof(receiveAddress))) < 0)
+            {
+                break;
+            }
+
+            multicast_probe_socklen_t addressLength = sizeof(receiveAddress);
+            if (getsockname(receiveSocket, (struct sockaddr *)&receiveAddress, &addressLength) < 0)
+            {
+                break;
+            }
+
+            struct ip_mreq membership = {};
+            membership.imr_multiaddr.s_addr = inet_addr("224.20.30.39");
+            membership.imr_interface.s_addr = htonl(INADDR_LOOPBACK);
+            if (setMulticastProbeSocketOption(
+                receiveSocket, IPPROTO_IP, IP_ADD_MEMBERSHIP, &membership, sizeof(membership)) < 0)
+            {
+                break;
+            }
+
+#if defined(_WIN32)
+            DWORD receiveTimeout = 500;
+#else
+            struct timeval receiveTimeout = { 0, 500000 };
+#endif
+            if (setMulticastProbeSocketOption(
+                receiveSocket, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, sizeof(receiveTimeout)) < 0 ||
+                setMulticastProbeSocketOption(
+                    sendSocket, IPPROTO_IP, IP_MULTICAST_IF, &membership.imr_interface,
+                    sizeof(membership.imr_interface)) < 0)
+            {
+                break;
+            }
+
+            struct sockaddr_in multicastAddress = {};
+            multicastAddress.sin_family = AF_INET;
+            multicastAddress.sin_addr = membership.imr_multiaddr;
+            multicastAddress.sin_port = receiveAddress.sin_port;
+            if (connect(
+                sendSocket, (struct sockaddr *)&multicastAddress,
+                static_cast<multicast_probe_socklen_t>(sizeof(multicastAddress))) < 0)
+            {
+                break;
+            }
+
+            const char message[] = "Aeron multicast loopback capability probe";
+            const auto bytesSent = send(sendSocket, message, static_cast<int>(sizeof(message)), 0);
+            if (bytesSent != static_cast<decltype(bytesSent)>(sizeof(message)))
+            {
+                break;
+            }
+
+            char buffer[sizeof(message)] = {};
+            const auto bytesReceived = recv(receiveSocket, buffer, static_cast<int>(sizeof(buffer)), 0);
+            received = bytesReceived == static_cast<decltype(bytesReceived)>(sizeof(message)) &&
+                0 == std::memcmp(buffer, message, sizeof(message));
+        }
+        while (false);
+    }
+
+    if (INVALID_MULTICAST_PROBE_SOCKET != sendSocket)
+    {
+        closeMulticastProbeSocket(sendSocket);
+    }
+    if (INVALID_MULTICAST_PROBE_SOCKET != receiveSocket)
+    {
+        closeMulticastProbeSocket(receiveSocket);
+    }
+#if defined(_WIN32)
+    WSACleanup();
+#endif
+
+    return received;
+}
+
+// Probe the host networking stack independently so unavailable local multicast is skipped, not blamed on Aeron.
+class PubSubTest : public testing::TestWithParam<std::tuple<const char *, const char *, bool>>
 {
 public:
     PubSubTest()
@@ -41,6 +192,26 @@ public:
     ~PubSubTest() override
     {
         m_driver.stop();
+    }
+
+    void SetUp() override
+    {
+        const testing::TestInfo *testInfo = testing::UnitTest::GetInstance()->current_test_info();
+        if (nullptr == testInfo || nullptr == testInfo->value_param())
+        {
+            return;
+        }
+
+        if (!std::get<2>(GetParam()))
+        {
+            return;
+        }
+
+        static const bool multicastLoopbackAvailable = canReceiveMulticastOnLoopback();
+        if (!multicastLoopbackAvailable)
+        {
+            GTEST_SKIP() << "OS-level probe could not receive local IPv4 multicast loopback traffic";
+        }
     }
 
 protected:
@@ -54,10 +225,41 @@ INSTANTIATE_TEST_SUITE_P(
     PubSubTest,
     PubSubTest,
     testing::Values(
-        std::make_tuple("udp", "localhost:24325"),
-        std::make_tuple("udp", "224.20.30.39:24326"),
-        std::make_tuple("ipc", nullptr)
+        std::make_tuple("udp", "localhost:24325", false),
+        std::make_tuple("udp", "224.20.30.39:24326", true),
+        std::make_tuple("ipc", nullptr, false)
     ));
+
+TEST_F(PubSubTest, shouldTransferMessageWithLargeTermLength)
+{
+    const std::string channel = "aeron:ipc?term-length=134217728";
+    const std::int32_t streamId = 982375;
+    Context ctx;
+    ctx.useConductorAgentInvoker(true);
+    std::shared_ptr<Aeron> aeron = Aeron::connect(ctx);
+    const std::int64_t subId = aeron->addSubscription(channel, streamId);
+    const std::int64_t pubId = aeron->addPublication(channel, streamId);
+    AgentInvoker<ClientConductor> &invoker = aeron->conductorAgentInvoker();
+
+    POLL_FOR_NON_NULL(sub, aeron->findSubscription(subId), invoker);
+    POLL_FOR_NON_NULL(pub, aeron->findPublication(pubId), invoker);
+    POLL_FOR(pub->isConnected() && sub->isConnected(), invoker);
+
+    std::array<std::uint8_t, 64> bytes{};
+    AtomicBuffer buffer(bytes);
+    const std::string message = "large term length";
+    const std::int32_t length = buffer.putString(0, message);
+
+    POLL_FOR(0 < pub->offer(buffer, 0, length), invoker);
+    POLL_FOR(
+        0 < sub->poll(
+            [&](const concurrent::AtomicBuffer &receivedBuffer, util::index_t offset, util::index_t, Header &)
+            {
+                EXPECT_EQ(message, receivedBuffer.getString(offset));
+            },
+            1),
+        invoker);
+}
 
 TEST_P(PubSubTest, shouldSubscribePublishAndReceiveContextCallbacks)
 {

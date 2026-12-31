@@ -47,7 +47,7 @@ static int aeron_deque_reallocate(aeron_deque_t *deque)
 {
     if ((SIZE_MAX >> 1) <= deque->element_count)
     {
-        AERON_SET_ERR(ENOMEM, "increased size will exceed %" PRIu64, SIZE_MAX);
+        AERON_SET_ERR(ENOMEM, "increased size will exceed %" PRIu64, (uint64_t)SIZE_MAX);
         return -1;
     }
 

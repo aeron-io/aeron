@@ -189,7 +189,7 @@ int aeron_logbuffer_check_term_length(uint64_t term_length)
         AERON_SET_ERR(
             EINVAL,
             "term length less than min length of %" PRIu64 ": length=%" PRIu64,
-            AERON_LOGBUFFER_TERM_MIN_LENGTH, term_length);
+            (uint64_t)AERON_LOGBUFFER_TERM_MIN_LENGTH, term_length);
         return -1;
     }
 
@@ -198,7 +198,7 @@ int aeron_logbuffer_check_term_length(uint64_t term_length)
         AERON_SET_ERR(
             EINVAL,
             "term length greater than max length of %" PRIu64 ": length=%" PRIu64,
-            AERON_LOGBUFFER_TERM_MAX_LENGTH, term_length);
+            (uint64_t)AERON_LOGBUFFER_TERM_MAX_LENGTH, term_length);
         return -1;
     }
 
@@ -221,7 +221,7 @@ int aeron_logbuffer_check_page_size(uint64_t page_size)
         AERON_SET_ERR(
             EINVAL,
             "page size less than min size of %" PRIu64 ": size=%" PRIu64,
-            AERON_PAGE_MIN_SIZE, page_size);
+            (uint64_t)AERON_PAGE_MIN_SIZE, page_size);
         return -1;
     }
 
@@ -230,7 +230,7 @@ int aeron_logbuffer_check_page_size(uint64_t page_size)
         AERON_SET_ERR(
             EINVAL,
             "page size greater than max size of %" PRIu64 ": size=%" PRIu64,
-            AERON_PAGE_MAX_SIZE, page_size);
+            (uint64_t)AERON_PAGE_MAX_SIZE, page_size);
         return -1;
     }
 

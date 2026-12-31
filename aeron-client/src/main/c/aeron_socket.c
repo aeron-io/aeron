@@ -223,6 +223,7 @@ int aeron_setsockopt(aeron_socket_t fd, int level, int optname, const void *optv
 #endif
 
 
+#include <inttypes.h>
 #include <ws2ipdef.h>
 #include <iphlpapi.h>
 
@@ -254,7 +255,7 @@ int aeron_set_socket_non_blocking(aeron_socket_t fd)
     const int result = ioctlsocket(fd, FIONBIO, &mode);
     if (SOCKET_ERROR == result)
     {
-        AERON_SET_ERR_WIN(WSAGetLastError(), "ioctlsocket(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(WSAGetLastError(), "ioctlsocket(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
@@ -458,7 +459,7 @@ ssize_t aeron_recvmsg(aeron_socket_t fd, struct msghdr *msghdr, int flags)
             return 0;
         }
 
-        AERON_SET_ERR_WIN(err, "WSARecvFrom(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(err, "WSARecvFrom(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
@@ -477,7 +478,7 @@ ssize_t aeron_send(aeron_socket_t fd, const void *buf, size_t len, int flags)
             return 0;
         }
 
-        AERON_SET_ERR_WIN(err, "send(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(err, "send(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
@@ -506,7 +507,7 @@ ssize_t aeron_sendmsg(aeron_socket_t fd, struct msghdr *msghdr, int flags)
             return 0;
         }
 
-        AERON_SET_ERR_WIN(err, "WSASendTo(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(err, "WSASendTo(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
@@ -582,7 +583,7 @@ int aeron_getsockopt(aeron_socket_t fd, int level, int optname, void *optval, so
 {
     if (SOCKET_ERROR == getsockopt(fd, level, optname, optval, optlen))
     {
-        AERON_SET_ERR_WIN(GetLastError(), "getsockopt(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(GetLastError(), "getsockopt(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
@@ -593,7 +594,7 @@ int aeron_setsockopt(aeron_socket_t fd, int level, int optname, const void *optv
 {
     if (SOCKET_ERROR == setsockopt(fd, level, optname, optval, optlen))
     {
-        AERON_SET_ERR_WIN(GetLastError(), "setsockopt(fd=%d,...)", fd);
+        AERON_SET_ERR_WIN(GetLastError(), "setsockopt(fd=%" PRId64 ",...)", fd);
         return -1;
     }
 
