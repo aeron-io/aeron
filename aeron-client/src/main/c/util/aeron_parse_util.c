@@ -726,7 +726,7 @@ uint64_t aeron_config_parse_duration_ns(const char *name, const char *str, uint6
     return result;
 }
 
-int aeron_config_parse_octal(const char *name, const char *str, int def, int min, int max)
+int aeron_config_parse_octal(const char *name, const char *str, int def)
 {
     int result = def;
 
@@ -742,8 +742,7 @@ int aeron_config_parse_octal(const char *name, const char *str, int def, int min
             value = def;
         }
 
-        result = value > max ? max : (int)value;
-        result = value < min ? min : result;
+        result = (int)value;
     }
 
     return result;
