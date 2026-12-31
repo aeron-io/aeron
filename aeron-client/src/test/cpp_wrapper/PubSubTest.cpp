@@ -230,6 +230,37 @@ INSTANTIATE_TEST_SUITE_P(
         std::make_tuple("ipc", nullptr, false)
     ));
 
+TEST_F(PubSubTest, shouldTransferMessageWithLargeTermLength)
+{
+    const std::string channel = "aeron:ipc?term-length=134217728";
+    const std::int32_t streamId = 982375;
+    Context ctx;
+    ctx.useConductorAgentInvoker(true);
+    std::shared_ptr<Aeron> aeron = Aeron::connect(ctx);
+    const std::int64_t subId = aeron->addSubscription(channel, streamId);
+    const std::int64_t pubId = aeron->addPublication(channel, streamId);
+    AgentInvoker<ClientConductor> &invoker = aeron->conductorAgentInvoker();
+
+    POLL_FOR_NON_NULL(sub, aeron->findSubscription(subId), invoker);
+    POLL_FOR_NON_NULL(pub, aeron->findPublication(pubId), invoker);
+    POLL_FOR(pub->isConnected() && sub->isConnected(), invoker);
+
+    std::array<std::uint8_t, 64> bytes{};
+    AtomicBuffer buffer(bytes);
+    const std::string message = "large term length";
+    const std::int32_t length = buffer.putString(0, message);
+
+    POLL_FOR(0 < pub->offer(buffer, 0, length), invoker);
+    POLL_FOR(
+        0 < sub->poll(
+            [&](const concurrent::AtomicBuffer &receivedBuffer, util::index_t offset, util::index_t, Header &)
+            {
+                EXPECT_EQ(message, receivedBuffer.getString(offset));
+            },
+            1),
+        invoker);
+}
+
 TEST_P(PubSubTest, shouldSubscribePublishAndReceiveContextCallbacks)
 {
     buffer_t buf;
