@@ -18,7 +18,6 @@ package io.aeron.driver;
 import io.aeron.Aeron;
 import io.aeron.CommonContext;
 import io.aeron.Image;
-import io.aeron.PropertiesUtil;
 import io.aeron.Publication;
 import io.aeron.config.Config;
 import io.aeron.config.DefaultType;
@@ -1314,29 +1313,29 @@ public final class Configuration
      * Property name for the permissions used when the media driver creates directories.
      */
     @Config
-    public static final String DIRECTORY_PERMISSION_MODE_PROP_NAME = "aeron.driver.directory.permission.mode";
+    public static final String DIRECTORY_PERMISSIONS_PROP_NAME = "aeron.driver.directory.permissions";
 
     /**
      * Default permission value used when the media driver creates directories.
      */
     @Config(
         defaultInt = FilePermissions.ALL_PERMISSIONS,
-        expectedCDefaultFieldName = "AERON_DRIVER_DIRECTORY_PERMISSION_MODE")
-    public static final int DIRECTORY_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_PERMISSIONS;
+        expectedCDefaultFieldName = "AERON_DRIVER_DIRECTORY_PERMISSIONS")
+    public static final int DIRECTORY_PERMISSIONS_DEFAULT = FilePermissions.ALL_PERMISSIONS;
 
     /**
      * Property name for the permissions used when the media driver creates files.
      */
     @Config
-    public static final String FILE_PERMISSION_MODE_PROP_NAME = "aeron.driver.file.permission.mode";
+    public static final String FILE_PERMISSIONS_PROP_NAME = "aeron.driver.file.permissions";
 
     /**
      * Default permission value used when the media driver creates files.
      */
     @Config(
         defaultInt = FilePermissions.ALL_READWRITE,
-        expectedCDefaultFieldName = "AERON_DRIVER_FILE_PERMISSION_MODE")
-    public static final int FILE_PERMISSION_MODE_DEFAULT = FilePermissions.ALL_READWRITE;
+        expectedCDefaultFieldName = "AERON_DRIVER_FILE_PERMISSIONS")
+    public static final int FILE_PERMISSIONS_DEFAULT = FilePermissions.ALL_READWRITE;
 
     /**
      * Property name that defines the frequency of `pub-pos` updates.
@@ -3748,9 +3747,9 @@ public final class Configuration
      *
      * @return configured directory permission mode
      */
-    public static int directoryPermissionMode()
+    public static int directoryPermissions()
     {
-        return directoryPermissionMode(System.getProperties());
+        return directoryPermissions(System.getProperties());
     }
 
     /**
@@ -3759,10 +3758,9 @@ public final class Configuration
      * @param properties to read the configuration from.
      * @return configured directory permission mode
      */
-    public static int directoryPermissionMode(final Properties properties)
+    public static int directoryPermissions(final Properties properties)
     {
-        return PropertiesUtil.getInteger(
-            properties, DIRECTORY_PERMISSION_MODE_PROP_NAME, DIRECTORY_PERMISSION_MODE_DEFAULT);
+        return getInteger(properties, DIRECTORY_PERMISSIONS_PROP_NAME, DIRECTORY_PERMISSIONS_DEFAULT);
     }
 
     /**
@@ -3770,9 +3768,9 @@ public final class Configuration
      *
      * @return configured file permission mode
      */
-    public static int filePermissionMode()
+    public static int filePermissions()
     {
-        return filePermissionMode(System.getProperties());
+        return filePermissions(System.getProperties());
     }
 
     /**
@@ -3781,9 +3779,9 @@ public final class Configuration
      * @param properties to read the configuration from.
      * @return configured file permission mode
      */
-    public static int filePermissionMode(final Properties properties)
+    public static int filePermissions(final Properties properties)
     {
-        return PropertiesUtil.getInteger(properties, FILE_PERMISSION_MODE_PROP_NAME, FILE_PERMISSION_MODE_DEFAULT);
+        return getInteger(properties, FILE_PERMISSIONS_PROP_NAME, FILE_PERMISSIONS_DEFAULT);
     }
 
     /**

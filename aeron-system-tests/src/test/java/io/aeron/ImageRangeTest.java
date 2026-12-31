@@ -38,8 +38,10 @@ import static org.mockito.Mockito.mock;
 
 class ImageRangeTest
 {
-    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES = FilePermissions.translateToFileAttributes(0777);
-    private static final FileAttribute<?>[] FILE_ATTRIBUTES = FilePermissions.translateToFileAttributes(0666);
+    private static final FileAttribute<?>[] DIRECTORY_ATTRIBUTES =
+        FilePermissions.translateToFileAttributes(FilePermissions.ALL_PERMISSIONS);
+    private static final FileAttribute<?>[] FILE_ATTRIBUTES =
+        FilePermissions.translateToFileAttributes(FilePermissions.ALL_READWRITE);
 
     @ParameterizedTest
     @ValueSource(booleans = { true, false })

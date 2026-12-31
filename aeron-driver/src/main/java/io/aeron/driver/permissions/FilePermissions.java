@@ -25,7 +25,7 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * Helper class to validate and translate integer based file permission modes to {@link PosixFilePermission}.
+ * Helper class to validate and translate octal integer based file permissions to {@link PosixFilePermission}.
  */
 public final class FilePermissions
 {
@@ -51,128 +51,128 @@ public final class FilePermissions
     public static final int ALL_READWRITE = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
 
     /**
-     * Validate that a pair of directory and file permission modes is sensible for the {@link io.aeron.driver.MediaDriver}.
+     * Validate that a pair of directory and file permissions are sensible for the {@link io.aeron.driver.MediaDriver}.
      * <p>
      * The following is checked:
      * <ul>
-     *     <li>filePermissionMode must be in the range 0 to {@link #ALL_READWRITE}.</li>
-     *     <li>directoryPermissionMode must be in the range 0 to {@link #ALL_PERMISSIONS}.</li>
-     *     <li>filePermissionMode must not be executable.</li>
-     *     <li>filePermissionMode must at least be readable and writeable for user.</li>
-     *     <li>directoryPermissionMode must at least be readable, writeable, and executable for user.</li>
-     *     <li>if filePermissionMode is group or other readable/writeable, directoryPermissionMode must be
-     *     group or other executable, respectively.</li>
+     *     <li>filePermissions must be in the range 0 to {@link #ALL_READWRITE}.</li>
+     *     <li>directoryPermissions must be in the range 0 to {@link #ALL_PERMISSIONS}.</li>
+     *     <li>filePermissions must not be executable.</li>
+     *     <li>filePermissions must at least be readable and writeable for user.</li>
+     *     <li>directoryPermissions must at least be readable, writeable, and executable for user.</li>
+     *     <li>if filePermissions are group or other readable/writeable, directoryPermissions must be
+     *     group or other readable/executable, respectively.</li>
      * </ul>
      *
-     * @param directoryPermissionMode permissions used when the media driver creates directories.
-     * @param filePermissionMode      permissions used when the media driver creates files.
+     * @param directoryPermissions permissions used when the media driver creates directories.
+     * @param filePermissions      permissions used when the media driver creates files.
      * @throws ConfigurationException if violate any of the above rules.
      */
-    public static void validatePermissionModes(final int directoryPermissionMode, final int filePermissionMode)
+    public static void validatePermissions(final int directoryPermissions, final int filePermissions)
     {
-        if (filePermissionMode < 0 || filePermissionMode > ALL_READWRITE)
+        if (filePermissions < 0 || filePermissions > ALL_READWRITE)
         {
             final String message = String.format(
-                "filePermissionMode should be between 0 and %o: %o", ALL_READWRITE, filePermissionMode);
+                "filePermissions should be between 0 and %o: %o", ALL_READWRITE, filePermissions);
             throw new ConfigurationException(message);
         }
 
-        if (directoryPermissionMode < 0 || directoryPermissionMode > ALL_PERMISSIONS)
+        if (directoryPermissions < 0 || directoryPermissions > ALL_PERMISSIONS)
         {
             final String message = String.format(
-                "directoryPermissionMode should be between 0 and %o: %o", ALL_PERMISSIONS, directoryPermissionMode);
+                "directoryPermissions should be between 0 and %o: %o", ALL_PERMISSIONS, directoryPermissions);
             throw new ConfigurationException(message);
         }
 
-        if (0 != (filePermissionMode & (S_IXUSR | S_IXGRP | S_IXOTH)))
+        if (0 != (filePermissions & (S_IXUSR | S_IXGRP | S_IXOTH)))
         {
-            final String message = String.format("filePermissionMode should not be executable: %o", filePermissionMode);
+            final String message = String.format("filePermissions should not be executable: %o", filePermissions);
             throw new ConfigurationException(message);
         }
 
-        if ((filePermissionMode & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
-        {
-            final String message = String.format(
-                "filePermissionMode needs to be at least user readable/writeable: %o", filePermissionMode);
-            throw new ConfigurationException(message);
-        }
-
-        if ((directoryPermissionMode & (S_IRUSR | S_IWUSR | S_IXUSR)) != (S_IRUSR | S_IWUSR | S_IXUSR))
+        if ((filePermissions & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
         {
             final String message = String.format(
-                "directoryPermissionMode needs to be at least user readable/writeable/executable: %o",
-                directoryPermissionMode);
+                "filePermissions needs to be at least user readable/writeable: %o", filePermissions);
             throw new ConfigurationException(message);
         }
 
-        if (0 != (filePermissionMode & (S_IRGRP | S_IWGRP)))
+        if ((directoryPermissions & (S_IRUSR | S_IWUSR | S_IXUSR)) != (S_IRUSR | S_IWUSR | S_IXUSR))
         {
-            if ((directoryPermissionMode & S_IXGRP) != S_IXGRP)
+            final String message = String.format(
+                "directoryPermissions needs to be at least user readable/writeable/executable: %o",
+                directoryPermissions);
+            throw new ConfigurationException(message);
+        }
+
+        if (0 != (filePermissions & (S_IRGRP | S_IWGRP)))
+        {
+            if ((directoryPermissions & (S_IRGRP | S_IXGRP)) != (S_IRGRP | S_IXGRP))
             {
                 final String message = String.format(
-                    "directoryPermissionMode needs to be group executable if filePermissionMode is group " +
-                    "readable/writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
+                    "directoryPermissions needs to be group readable/executable if filePermissions is group " +
+                    "readable/writeable: directory=%o file=%o", directoryPermissions, filePermissions);
                 throw new ConfigurationException(message);
             }
         }
 
-        if (0 != (filePermissionMode & (S_IROTH | S_IWOTH)))
+        if (0 != (filePermissions & (S_IROTH | S_IWOTH)))
         {
-            if ((directoryPermissionMode & S_IXOTH) != S_IXOTH)
+            if ((directoryPermissions & (S_IROTH | S_IXOTH)) != (S_IROTH | S_IXOTH))
             {
                 final String message = String.format(
-                    "directoryPermissionMode needs to be other executable if filePermissionMode is other " +
-                    "readable/writeable: directory=%o file=%o", directoryPermissionMode, filePermissionMode);
+                    "directoryPermissions needs to be other readable/executable if filePermissions is other " +
+                    "readable/writeable: directory=%o file=%o", directoryPermissions, filePermissions);
                 throw new ConfigurationException(message);
             }
         }
     }
 
     /**
-     * Translate a permission mode to set of {@link PosixFilePermission}s.
+     * Translate octal integer based file permissions to set of {@link PosixFilePermission}s.
      *
-     * @param permissionMode used by the media driver.
+     * @param permissions used by the media driver.
      * @return a set of {@link PosixFilePermission}s.
      */
-    public static Set<PosixFilePermission> translateToPermissions(final int permissionMode)
+    public static Set<PosixFilePermission> translateToPermissions(final int permissions)
     {
         final Set<PosixFilePermission> posixFilePermissionsSet = EnumSet.noneOf(PosixFilePermission.class);
 
-        if ((S_IRUSR & permissionMode) == S_IRUSR)
+        if ((S_IRUSR & permissions) == S_IRUSR)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OWNER_READ);
         }
-        if ((S_IWUSR & permissionMode) == S_IWUSR)
+        if ((S_IWUSR & permissions) == S_IWUSR)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OWNER_WRITE);
         }
-        if ((S_IXUSR & permissionMode) == S_IXUSR)
+        if ((S_IXUSR & permissions) == S_IXUSR)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OWNER_EXECUTE);
         }
 
-        if ((S_IRGRP & permissionMode) == S_IRGRP)
+        if ((S_IRGRP & permissions) == S_IRGRP)
         {
             posixFilePermissionsSet.add(PosixFilePermission.GROUP_READ);
         }
-        if ((S_IWGRP & permissionMode) == S_IWGRP)
+        if ((S_IWGRP & permissions) == S_IWGRP)
         {
             posixFilePermissionsSet.add(PosixFilePermission.GROUP_WRITE);
         }
-        if ((S_IXGRP & permissionMode) == S_IXGRP)
+        if ((S_IXGRP & permissions) == S_IXGRP)
         {
             posixFilePermissionsSet.add(PosixFilePermission.GROUP_EXECUTE);
         }
 
-        if ((S_IROTH & permissionMode) == S_IROTH)
+        if ((S_IROTH & permissions) == S_IROTH)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OTHERS_READ);
         }
-        if ((S_IWOTH & permissionMode) == S_IWOTH)
+        if ((S_IWOTH & permissions) == S_IWOTH)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OTHERS_WRITE);
         }
-        if ((S_IXOTH & permissionMode) == S_IXOTH)
+        if ((S_IXOTH & permissions) == S_IXOTH)
         {
             posixFilePermissionsSet.add(PosixFilePermission.OTHERS_EXECUTE);
         }
@@ -181,17 +181,17 @@ public final class FilePermissions
     }
 
     /**
-     * Translate a permission mode to an array of {@link FileAttribute}s.
+     * Translate octal integer based file permissions to an array of {@link FileAttribute}s.
      * Only Linux and Mac are currently supported. Windows will return an empty array.
      *
-     * @param permissionMode used by the media driver.
+     * @param permissions used by the media driver.
      * @return an array of {@link FileAttribute}s.
      */
-    public static FileAttribute<?>[] translateToFileAttributes(final int permissionMode)
+    public static FileAttribute<?>[] translateToFileAttributes(final int permissions)
     {
         if (SystemUtil.isLinux() || SystemUtil.isMac())
         {
-            final Set<PosixFilePermission> posixFilePermissionsSet = translateToPermissions(permissionMode);
+            final Set<PosixFilePermission> posixFilePermissionsSet = translateToPermissions(permissions);
             return new FileAttribute<?>[] { PosixFilePermissions.asFileAttribute(posixFilePermissionsSet) };
         }
 

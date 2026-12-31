@@ -302,8 +302,8 @@ class MediaDriverTest
         "0700, 0600, rwx------, rw-------"
     })
     void shouldVerifyFilePermissions(
-        final int directoryPermissionMode,
-        final int filePermissionMode,
+        final int directoryPermissions,
+        final int filePermissions,
         final String expectedDirectoryPosixFilePermissions,
         final String expectedFilePosixFilePermissions,
         @TempDir final Path tempDir) throws IOException
@@ -318,8 +318,8 @@ class MediaDriverTest
         final MediaDriver.Context context = new MediaDriver.Context()
             .dirDeleteOnStart(false)
             .aeronDirectoryName(driverPath.toString())
-            .directoryPermissionMode(directoryPermissionMode)
-            .filePermissionMode(filePermissionMode);
+            .directoryPermissions(directoryPermissions)
+            .filePermissions(filePermissions);
 
         try (TestMediaDriver mediaDriver = TestMediaDriver.launch(context, systemTestWatcher))
         {

@@ -509,7 +509,7 @@ public final class MediaDriver implements AutoCloseable
 
     private static void ensureDirectoryIsRecreated(final Context ctx)
     {
-        FilePermissions.validatePermissionModes(ctx.directoryPermissionMode, ctx.filePermissionMode);
+        FilePermissions.validatePermissions(ctx.directoryPermissions, ctx.filePermissions);
 
         if (ctx.aeronDirectory().isDirectory())
         {
@@ -543,7 +543,7 @@ public final class MediaDriver implements AutoCloseable
             ctx.deleteDirectory();
         }
 
-        final FileAttribute<?>[] attributes = FilePermissions.translateToFileAttributes(ctx.directoryPermissionMode);
+        final FileAttribute<?>[] attributes = FilePermissions.translateToFileAttributes(ctx.directoryPermissions);
         IoUtil.ensureDirectoryExists(ctx.aeronDirectory(), "aeron", attributes);
     }
 
@@ -731,8 +731,8 @@ public final class MediaDriver implements AutoCloseable
         private PortManager senderPortManager;
         private PortManager receiverPortManager;
         private int streamSessionLimit;
-        private int directoryPermissionMode;
-        private int filePermissionMode;
+        private int directoryPermissions;
+        private int filePermissions;
         private long resolverNeighbourTimeoutNs;
         private long resolverSelfResolutionIntervalNs;
         private long resolverNeighborResolutionIntervalNs;
@@ -842,8 +842,8 @@ public final class MediaDriver implements AutoCloseable
             osDefaultSocketSndbufLength = Aeron.NULL_VALUE;
             osMaxSocketSndbufLength = Aeron.NULL_VALUE;
             streamSessionLimit = Configuration.streamSessionLimit(properties);
-            directoryPermissionMode = Configuration.directoryPermissionMode(properties);
-            filePermissionMode = Configuration.filePermissionMode(properties);
+            directoryPermissions = Configuration.directoryPermissions(properties);
+            filePermissions = Configuration.filePermissions(properties);
             resolverNeighbourTimeoutNs = Configuration.resolverNeighborTimeoutNs(properties);
             resolverSelfResolutionIntervalNs = Configuration.resolverSelfResolutionIntervalNs(properties);
             resolverNeighborResolutionIntervalNs = Configuration.resolverNeighborResolutionIntervalNs(properties);
@@ -992,7 +992,7 @@ public final class MediaDriver implements AutoCloseable
                     errorBufferLength,
                     filePageSize);
                 validateValueRange(cncFileLength, 0, Integer.MAX_VALUE, "CnC file length");
-                final FileAttribute<?>[] cncAttributes = FilePermissions.translateToFileAttributes(filePermissionMode);
+                final FileAttribute<?>[] cncAttributes = FilePermissions.translateToFileAttributes(filePermissions);
                 cncByteBuffer = mapNewFile(cncFile(), cncFileLength, true, cncAttributes);
 
                 cncMetaDataBuffer = CncFileDescriptor.createMetaDataBuffer(cncByteBuffer);
@@ -4226,15 +4226,15 @@ public final class MediaDriver implements AutoCloseable
         /**
          * Set the permissions used when the media driver creates directories.
          *
-         * @param directoryPermissionMode value used
+         * @param directoryPermissions value used
          * @return this for a fluent API.
-         * @see Configuration#DIRECTORY_PERMISSION_MODE_PROP_NAME
-         * @see Configuration#DIRECTORY_PERMISSION_MODE_DEFAULT
-         * @see Configuration#directoryPermissionMode()
+         * @see Configuration#DIRECTORY_PERMISSIONS_PROP_NAME
+         * @see Configuration#DIRECTORY_PERMISSIONS_DEFAULT
+         * @see Configuration#directoryPermissions()
          */
-        public Context directoryPermissionMode(final int directoryPermissionMode)
+        public Context directoryPermissions(final int directoryPermissions)
         {
-            this.directoryPermissionMode = directoryPermissionMode;
+            this.directoryPermissions = directoryPermissions;
             return this;
         }
 
@@ -4242,25 +4242,25 @@ public final class MediaDriver implements AutoCloseable
          * Get the permissions used when the media driver creates directories.
          *
          * @return the permissions used when the media driver creates directories
-         * @see Context#directoryPermissionMode(int)
+         * @see Context#directoryPermissions(int)
          */
-        public int directoryPermissionMode()
+        public int directoryPermissions()
         {
-            return this.directoryPermissionMode;
+            return this.directoryPermissions;
         }
 
         /**
          * Set the permissions used when the media driver creates files.
          *
-         * @param filePermissionMode value used
+         * @param filePermissions value used
          * @return this for a fluent API.
-         * @see Configuration#FILE_PERMISSION_MODE_PROP_NAME
-         * @see Configuration#FILE_PERMISSION_MODE_DEFAULT
-         * @see Configuration#filePermissionMode()
+         * @see Configuration#FILE_PERMISSIONS_PROP_NAME
+         * @see Configuration#FILE_PERMISSIONS_DEFAULT
+         * @see Configuration#filePermissions()
          */
-        public Context filePermissionMode(final int filePermissionMode)
+        public Context filePermissions(final int filePermissions)
         {
-            this.filePermissionMode = filePermissionMode;
+            this.filePermissions = filePermissions;
             return this;
         }
 
@@ -4268,11 +4268,11 @@ public final class MediaDriver implements AutoCloseable
          * Get the permissions used when the media driver creates files.
          *
          * @return the permissions used when the media driver creates files
-         * @see Context#filePermissionMode(int)
+         * @see Context#filePermissions(int)
          */
-        public int filePermissionMode()
+        public int filePermissions()
         {
-            return this.filePermissionMode;
+            return this.filePermissions;
         }
 
         /**
@@ -4961,8 +4961,8 @@ public final class MediaDriver implements AutoCloseable
                     lowStorageWarningThreshold,
                     errorHandler,
                     systemCounters.get(BYTES_CURRENTLY_MAPPED),
-                    FilePermissions.translateToFileAttributes(directoryPermissionMode),
-                    FilePermissions.translateToFileAttributes(filePermissionMode));
+                    FilePermissions.translateToFileAttributes(directoryPermissions),
+                    FilePermissions.translateToFileAttributes(filePermissions));
             }
 
             if (null == lossReport)
@@ -4976,7 +4976,7 @@ public final class MediaDriver implements AutoCloseable
                 lossReportBuffer = mapLossReport(
                     aeronDirectoryName(),
                     (int)pageAlignedLossReportBufferLength,
-                    FilePermissions.translateToFileAttributes(filePermissionMode));
+                    FilePermissions.translateToFileAttributes(filePermissions));
                 lossReport = new LossReport(new UnsafeBuffer(lossReportBuffer));
             }
 
