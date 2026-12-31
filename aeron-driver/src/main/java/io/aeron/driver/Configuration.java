@@ -3760,7 +3760,19 @@ public final class Configuration
      */
     public static int directoryPermissions(final Properties properties)
     {
-        return getInteger(properties, DIRECTORY_PERMISSIONS_PROP_NAME, DIRECTORY_PERMISSIONS_DEFAULT);
+        final String propertyValue = properties.getProperty(DIRECTORY_PERMISSIONS_PROP_NAME);
+        if (null != propertyValue)
+        {
+            try
+            {
+                return Integer.parseInt(propertyValue, 8);
+            }
+            catch (final NumberFormatException ignore)
+            {
+            }
+        }
+
+        return DIRECTORY_PERMISSIONS_DEFAULT;
     }
 
     /**
@@ -3781,7 +3793,19 @@ public final class Configuration
      */
     public static int filePermissions(final Properties properties)
     {
-        return getInteger(properties, FILE_PERMISSIONS_PROP_NAME, FILE_PERMISSIONS_DEFAULT);
+        final String propertyValue = properties.getProperty(FILE_PERMISSIONS_PROP_NAME);
+        if (null != propertyValue)
+        {
+            try
+            {
+                return Integer.parseInt(propertyValue, 8);
+            }
+            catch (final NumberFormatException ignore)
+            {
+            }
+        }
+
+        return FILE_PERMISSIONS_DEFAULT;
     }
 
     /**
