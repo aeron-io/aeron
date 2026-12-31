@@ -12,6 +12,8 @@ using global JVM properties.
 
 === Changelog
 
+* **[Driver/C]** Add directoryPermissions and filePermissions to media driver's context to restrict file access permissions
+for directories and files the media driver creates (directories include aeron, publications, and images and files include cnc file, loss stat, and logbuffers).
 * **[Driver]** Perform receiver liveness check in network publication at most every 100ms instead of on every idle duty
 cycle. (Issue https://github.com/aeron-io/aeron/issues/2340[#2340])
 * **[Driver]** Do not perform publication revocation checks while processing pending loss unless actual loss has
