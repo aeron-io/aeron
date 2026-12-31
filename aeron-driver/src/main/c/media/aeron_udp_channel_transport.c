@@ -149,6 +149,11 @@ int aeron_udp_channel_transport_init(
     {
         const int level = is_ipv6 ? IPPROTO_IPV6 : IPPROTO_IP;
         const int option = is_ipv6 ? IPV6_TCLASS : IP_TOS;
+#if defined(_WIN32)
+        // Windows may reject TOS/TCLASS values as it is governed by QoS policy, so the setting is best effort.
+        setsockopt(
+            transport->fd, level, option, (const char *)&params->socket_tos, (int)sizeof(params->socket_tos));
+#else
         if (aeron_setsockopt(transport->fd, level, option, &params->socket_tos, sizeof(params->socket_tos)) < 0)
         {
             AERON_APPEND_ERR(
@@ -157,6 +162,7 @@ int aeron_udp_channel_transport_init(
                 params->socket_tos);
             goto error;
         }
+#endif
     }
 
     if (!is_multicast)
