@@ -26,6 +26,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <errno.h>
+#include <fcntl.h>
 
 #ifdef HAVE_UUID_H
 #include <uuid/uuid.h>
@@ -41,6 +42,7 @@
 #include "agent/aeron_driver_agent.h"
 #include "util/aeron_dlopen.h"
 #include "media/aeron_debug_channel_endpoint_configuration.h"
+#include "util/aeron_fileutil.h"
 
 aeron_threading_mode_t aeron_config_parse_threading_mode(const char *threading_mode, aeron_threading_mode_t def)
 {
@@ -251,6 +253,8 @@ static void aeron_driver_untethered_subscription_state_change_null(
 #define AERON_DRIVER_STREAM_SESSION_LIMIT_DEFAULT (INT32_MAX)
 #define AERON_UDP_CHANNEL_TRANSPORT_POLLER_ITERATION_THRESHOLD_DEFAULT UINT32_C(5)
 #define AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT INT32_C(4)
+#define AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT (S_IRWXU | S_IRWXG | S_IRWXO)
+#define AERON_DRIVER_FILE_PERMISSIONS_DEFAULT (S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH)
 
 int aeron_driver_context_init(aeron_driver_context_t **context)
 {
@@ -540,6 +544,8 @@ int aeron_driver_context_init(aeron_driver_context_t **context)
     _context->stream_session_limit = AERON_DRIVER_STREAM_SESSION_LIMIT_DEFAULT;
     _context->udp_channel_transport_poller_iteration_threshold = AERON_UDP_CHANNEL_TRANSPORT_POLLER_ITERATION_THRESHOLD_DEFAULT;
     _context->udp_channel_transport_poller_socket_poll_limit = AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT;
+    _context->directory_permissions = AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT;
+    _context->file_permissions = AERON_DRIVER_FILE_PERMISSIONS_DEFAULT;
 
     char *value = NULL;
 
@@ -1148,6 +1154,16 @@ int aeron_driver_context_init(aeron_driver_context_t **context)
         _context->stream_session_limit,
         1,
         INT32_MAX);
+
+    _context->directory_permissions = aeron_config_parse_octal(
+        AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR,
+        getenv(AERON_DRIVER_DIRECTORY_PERMISSIONS_ENV_VAR),
+        _context->directory_permissions);
+
+    _context->file_permissions = aeron_config_parse_octal(
+        AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR,
+        getenv(AERON_DRIVER_FILE_PERMISSIONS_ENV_VAR),
+        _context->file_permissions);
 
     _context->to_driver_buffer = NULL;
     _context->to_clients_buffer = NULL;
@@ -3398,6 +3414,32 @@ int32_t aeron_driver_context_get_udp_channel_transport_poller_socket_poll_limit(
     return NULL != context ? context->udp_channel_transport_poller_socket_poll_limit : AERON_UDP_CHANNEL_TRANSPORT_POLLER_SOCKET_POLL_LIMIT_DEFAULT;
 }
 
+int aeron_driver_context_set_directory_permissions(aeron_driver_context_t *context, int value)
+{
+    AERON_DRIVER_CONTEXT_SET_CHECK_ARG_AND_RETURN(-1, context);
+
+    context->directory_permissions = value;
+    return 0;
+}
+
+int aeron_driver_context_get_directory_permissions(aeron_driver_context_t *context)
+{
+    return NULL != context ? context->directory_permissions : AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT;
+}
+
+int aeron_driver_context_set_file_permissions(aeron_driver_context_t *context, int value)
+{
+    AERON_DRIVER_CONTEXT_SET_CHECK_ARG_AND_RETURN(-1, context);
+
+    context->file_permissions = value;
+    return 0;
+}
+
+int aeron_driver_context_get_file_permissions(aeron_driver_context_t *context)
+{
+    return NULL != context ? context->file_permissions : AERON_DRIVER_FILE_PERMISSIONS_DEFAULT;
+}
+
 int aeron_driver_context_bindings_clientd_find_first_free_index(aeron_driver_context_t *context)
 {
     for (size_t i = 0; i < context->num_bindings_clientd_entries; i++)
@@ -3701,5 +3743,86 @@ int aeron_driver_context_apply_cpuset_affinity(aeron_driver_context_t *context, 
         return -1;
     }
 
+    return 0;
+}
+
+int aeron_driver_context_validate_permissions(aeron_driver_context_t *context)
+{
+#if defined(__linux__) || defined(__APPLE__)
+    int directory_permissions = context->directory_permissions;
+    int file_permissions = context->file_permissions;
+
+    if ((file_permissions < 0) || (file_permissions > AERON_DRIVER_FILE_PERMISSIONS_DEFAULT))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions should be between 0 and %o: %o",
+            AERON_DRIVER_FILE_PERMISSIONS_DEFAULT,
+            file_permissions);
+        return -1;
+    }
+
+    if ((directory_permissions < 0) || (directory_permissions > AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "directory_permissions should be between 0 and %o: %o",
+            AERON_DRIVER_DIRECTORY_PERMISSIONS_DEFAULT,
+            directory_permissions);
+        return -1;
+    }
+
+    if ((file_permissions & (S_IXUSR | S_IXGRP | S_IXOTH)))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions should not be executable: %o",
+            file_permissions);
+        return -1;
+    }
+
+    if ((file_permissions & (S_IRUSR | S_IWUSR)) != (S_IRUSR | S_IWUSR))
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "file_permissions need to be at least user readable/writeable: %o",
+            file_permissions);
+        return -1;
+    }
+
+    if ((directory_permissions & S_IRWXU) != S_IRWXU)
+    {
+        AERON_SET_ERR(
+            EINVAL,
+            "directory_permissions need to be at least user readable/writeable/executable: %o",
+            directory_permissions);
+        return -1;
+    }
+
+    if (0 != (file_permissions & (S_IRGRP | S_IWGRP)))
+    {
+        if ((directory_permissions & (S_IRGRP | S_IXGRP)) != (S_IRGRP | S_IXGRP))
+        {
+            AERON_SET_ERR(
+                EINVAL, "directory_permissions needs to be group readable/executable if file_permissions are group readable or writeable: directory=%o file=%o",
+                directory_permissions,
+                file_permissions);
+            return -1;
+        }
+    }
+
+    if (0 != (file_permissions & (S_IROTH | S_IWOTH)))
+    {
+        if ((directory_permissions & (S_IROTH | S_IXOTH)) != (S_IROTH | S_IXOTH))
+        {
+            AERON_SET_ERR(
+                EINVAL,
+                "directory_permissions needs to be other readable/executable if file_permissions are other readable or writeable: directory=%o file=%o",
+                directory_permissions,
+                file_permissions);
+            return -1;
+        }
+    }
+#endif
     return 0;
 }

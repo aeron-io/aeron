@@ -246,6 +246,9 @@ typedef struct aeron_driver_context_stct
     bool thread_affinity_fail_on_validation_errors;         /* aeron.thread.affinity.fail.on.validation.errors = false */
     bool enable_experimental_features;                      /* aeron.enable.experimental.features = false */
 
+    int directory_permissions;                              /* aeron.driver.directory.permissions = 0777 */
+    int file_permissions;                                   /* aeron.driver.file.permissions = 0666 */
+
     struct                                                  /* aeron.receiver.receiver.tag = <unset> */
     {
         bool is_present;
@@ -484,5 +487,7 @@ inline size_t aeron_receiver_window_length(size_t initial_receiver_window_length
 
     return term_window_length < initial_receiver_window_length ? term_window_length : initial_receiver_window_length;
 }
+
+int aeron_driver_context_validate_permissions(aeron_driver_context_t *context);
 
 #endif //AERON_DRIVER_CONTEXT_H

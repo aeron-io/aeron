@@ -19,7 +19,6 @@
 #define _GNU_SOURCE
 #endif
 
-#include <sys/stat.h>
 #include <fcntl.h>
 #include <string.h>
 #include <stdlib.h>
@@ -64,12 +63,6 @@
 #define MAP_FAILED ((void *)-1)
 
 #define MAP_SHARED 0x01
-#define S_IRUSR _S_IREAD
-#define S_IWUSR _S_IWRITE
-#define S_IRGRP 0
-#define S_IWGRP 0
-#define S_IROTH 0
-#define S_IWOTH 0
 
 static int aeron_mmap(aeron_mapped_file_t *mapping, int fd, bool pre_touch, bool read_only)
 {
@@ -634,7 +627,7 @@ uint64_t aeron_usable_fs_space(const char *path)
     return (uint64_t)lpAvailableToCaller.QuadPart;
 }
 
-int aeron_create_file(const char *path, size_t length, bool sparse_file)
+int aeron_create_file(const char *path, size_t length, bool sparse_file, int permissions)
 {
     HANDLE hfile = CreateFile(
             path,
@@ -971,10 +964,9 @@ uint64_t aeron_usable_fs_space(const char *path)
     return result;
 }
 
-int aeron_create_file(const char *path, size_t length, bool sparse_file)
+int aeron_create_file(const char *path, size_t length, bool sparse_file, int permissions)
 {
-    // codeql[cpp/world-writable-file-creation]
-    int fd = open(path, O_RDWR | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+    int fd = open(path, O_RDWR | O_CREAT | O_EXCL, permissions);
     if (fd < 0)
     {
         AERON_SET_ERR(errno, "Failed to create file: %s", path);
@@ -1140,9 +1132,9 @@ static void aeron_touch_pages(volatile uint8_t *base, size_t length, size_t page
 }
 #endif
 
-int aeron_map_new_file(aeron_mapped_file_t *mapped_file, const char *path, bool fill_with_zeroes, uint64_t page_size)
+int aeron_map_new_file(aeron_mapped_file_t *mapped_file, const char *path, bool fill_with_zeroes, uint64_t page_size, int permissions)
 {
-    int fd = aeron_create_file(path, mapped_file->length, !fill_with_zeroes);
+    int fd = aeron_create_file(path, mapped_file->length, !fill_with_zeroes, permissions);
     if (-1 == fd)
     {
         return -1;
@@ -1272,11 +1264,12 @@ int aeron_raw_log_map(
     const char *path,
     bool use_sparse_files,
     uint64_t term_length,
-    uint64_t page_size)
+    uint64_t page_size,
+    int permissions)
 {
     const uint64_t log_length = aeron_logbuffer_compute_log_length(term_length, page_size);
 
-    int fd = aeron_create_file(path, (size_t)log_length, use_sparse_files);
+    int fd = aeron_create_file(path, (size_t)log_length, use_sparse_files, permissions);
     if (-1 == fd)
     {
         return -1;

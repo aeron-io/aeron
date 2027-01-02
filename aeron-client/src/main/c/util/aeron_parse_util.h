@@ -70,4 +70,6 @@ uint64_t aeron_config_parse_size64(const char *name, const char *str, uint64_t d
 
 uint64_t aeron_config_parse_duration_ns(const char *name, const char *str, uint64_t def, uint64_t min, uint64_t max);
 
+int aeron_config_parse_octal(const char *name, const char *str, int def);
+
 #endif
