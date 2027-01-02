@@ -3804,7 +3804,7 @@ int aeron_driver_context_validate_permissions(aeron_driver_context_t *context)
         if ((directory_permissions & (S_IRGRP | S_IXGRP)) != (S_IRGRP | S_IXGRP))
         {
             AERON_SET_ERR(
-                EINVAL, "directory_permissions needs to be group readable/executable if file_permissions are group readable/writeable: directory=%o file=%o",
+                EINVAL, "directory_permissions needs to be group readable/executable if file_permissions are group readable or writeable: directory=%o file=%o",
                 directory_permissions,
                 file_permissions);
             return -1;
@@ -3817,7 +3817,7 @@ int aeron_driver_context_validate_permissions(aeron_driver_context_t *context)
         {
             AERON_SET_ERR(
                 EINVAL,
-                "directory_permissions needs to be other readable/executable if file_permissions are other readable/writeable: directory=%o file=%o",
+                "directory_permissions needs to be other readable/executable if file_permissions are other readable or writeable: directory=%o file=%o",
                 directory_permissions,
                 file_permissions);
             return -1;
