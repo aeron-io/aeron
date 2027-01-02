@@ -167,6 +167,7 @@ int aeron_driver_ensure_dir_is_recreated(aeron_driver_context_t *context)
 
         if (context->dirs_delete_on_start)
         {
+            // codeql[cpp/path-injection]
             int rc = aeron_delete_directory(dirname);
             if (0 != rc)
             {
@@ -224,6 +225,7 @@ int aeron_driver_ensure_dir_is_recreated(aeron_driver_context_t *context)
                 aeron_unmap(&cnc_mmap);
             }
 
+            // codeql[cpp/path-injection]
             int rc = aeron_delete_directory(dirname);
             if (0 != rc)
             {

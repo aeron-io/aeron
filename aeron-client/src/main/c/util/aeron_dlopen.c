@@ -184,6 +184,7 @@ void *aeron_dlopen(const char *filename)
     AcquireSRWLockExclusive(&modules_lock);
     aeron_init_dlopen_support();
 
+    // codeql[cpp/uncontrolled-process-operation]
     HMODULE module = LoadLibraryA(filename);
 
     if (NULL != module)
