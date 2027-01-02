@@ -289,18 +289,42 @@ abstract class ArchiveConductor
     protected abstract void closeSessionWorkers();
 
     /**
+     * Check that the {@code SessionWorker} agents are still running and abort if one has terminated unexpectedly.
+     * Called from {@link #doWork()} at most once per millisecond.
+     */
+    void checkSessionWorkers()
+    {
+    }
+
+    /**
+     * Abort the conductor, as for an unexpected close of the Aeron client, because a {@code SessionWorker} agent has
+     * terminated unexpectedly.
+     *
+     * @param name of the {@code SessionWorker} agent.
+     * @throws AgentTerminationException always, to terminate the conductor.
+     */
+    final void abortOnUnexpectedTermination(final String name)
+    {
+        isAbort = true;
+        throw new AgentTerminationException("unexpected " + name + " termination");
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
     protected void postSessionsClose()
     {
+        // Remove the close handler even when aborting, as the Aeron client is still open if a session worker has
+        // terminated, and closing it would call abort(), which waits on the abort latch for that worker.
+        aeron.removeCloseHandler(closeHandlerRegistrationId);
+
         if (isAbort)
         {
             ctx.abortLatch().countDown();
         }
         else
         {
-            aeron.removeCloseHandler(closeHandlerRegistrationId);
             aeron.removeUnavailableCounterHandler(unavailableCounterHandlerRegistrationId);
 
             if (!ctx.ownsAeronClient())
@@ -379,6 +403,7 @@ abstract class ArchiveConductor
         if (cachedEpochClock.time() != nowMs)
         {
             cachedEpochClock.update(nowMs);
+            checkSessionWorkers();
 
             if (nowMs >= markFileUpdateDeadlineMs)
             {
